@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#090d16">
-<title>Camcore Client V1.10</title>
+<title>Camcore Client V1.12</title>
 <link rel="icon" type="image/svg+xml" href="logo.svg">
 <style>
   :root {
@@ -392,7 +392,7 @@
         <img src="logo.svg" alt="Camcore Logo">
         <div class="about-meta">
           <strong>Camcore Suite</strong>
-          <span>Versão 1.10 • Linux Client &amp; Android Server</span>
+          <span>Versão 1.12 • Linux Client &amp; Android Server</span>
         </div>
       </div>
       <p>Solução de transmissão de câmera e áudio em baixa latência do smartphone Android para o desktop Linux via cabo USB (ADB) ou rede Wi-Fi local.</p>
@@ -479,7 +479,7 @@
   <!-- Painel Engrenagem (Configurações com Contribuir, Reportar, Sobre, Leia-me) -->
   <div id="gear-panel" class="floating-panel" onclick="event.stopPropagation()">
     <div class="panel-header">
-      <span>Configurações • Camcore V1.10</span>
+      <span>Configurações • Camcore V1.12</span>
     </div>
 
     <div class="gear-box" id="linux-only">
@@ -516,7 +516,7 @@
 
     <div class="gear-link-item" onclick="openModal('about-modal-backdrop')">
       <span>Sobre</span>
-      <span class="gear-badge">V1.10</span>
+      <span class="gear-badge">V1.12</span>
     </div>
 
     <div class="gear-link-item" onclick="openModal('readme-modal-backdrop')">
@@ -611,6 +611,7 @@
 
   <div id="toast">HUD oculta</div>
 
+<script src="h264-decoder.js"></script>
 <script src="client-shim.js"></script>
 <script>
 'use strict';
@@ -1337,6 +1338,10 @@ function initLinux() {
       if (data instanceof Uint8Array) drawRemoteVideo(data);
       else if (data instanceof ArrayBuffer) drawRemoteVideo(new Uint8Array(data));
       else drawRemoteVideo(new Uint8Array(data));
+    } else if (type === 3) {
+      if (data instanceof Uint8Array) feedRemoteH264(data);
+      else if (data instanceof ArrayBuffer) feedRemoteH264(new Uint8Array(data));
+      else feedRemoteH264(new Uint8Array(data));
     } else if (type === 2) {
       if (data instanceof Uint8Array) enqueueRemoteAudio(data);
       else if (data instanceof ArrayBuffer) enqueueRemoteAudio(new Uint8Array(data));
@@ -1423,25 +1428,62 @@ function decodeJpegBitmap(bytes) {
   });
 }
 
+function drawRemoteFrame(source, width, height) {
+  if (!width || !height) return;
+  if (remoteCanvas.width !== width || remoteCanvas.height !== height) {
+    remoteCanvas.width = width;
+    remoteCanvas.height = height;
+  }
+  const aspect = width / height;
+  if (IS_LINUX && API && API.setStreamAspect && Math.abs(aspect - lastSentStreamAspect) > 0.05) {
+    lastSentStreamAspect = aspect;
+    API.setStreamAspect(aspect);
+  }
+  updateDockLayout();
+  remoteCtx.drawImage(source, 0, 0, width, height);
+  state.lastRemoteFrameAt = Date.now();
+  setNoSignal(false);
+}
+
+let remoteH264 = null;
+function ensureRemoteH264() {
+  if (remoteH264) return remoteH264;
+  if (typeof window.CamcoreH264 !== 'function' || !window.CamcoreH264Support()) return null;
+  remoteH264 = window.CamcoreH264({
+    onFrame: (frame) => {
+      try {
+        drawRemoteFrame(frame, frame.displayWidth || frame.codedWidth,
+          frame.displayHeight || frame.codedHeight);
+      } catch (_) {
+      } finally {
+        try { frame.close(); } catch (_) {}
+      }
+    },
+    onError: (err) => {
+      console.warn('H.264 decoder:', err && err.message ? err.message : err);
+    }
+  });
+  return remoteH264;
+}
+
+function feedRemoteH264(bytes) {
+  const decoder = ensureRemoteH264();
+  if (!decoder) {
+    setNoSignal(true, 'H.264 não suportado',
+      'Atualize o WebView/Android System WebView para decodificar o vídeo H.264.',
+      'WebCodecs indisponível');
+    return;
+  }
+  decoder.feed(bytes);
+}
+
 function drawRemoteVideo(bytes) {
   if (state.remoteDecoding >= 3) { if (API.ackFrame) API.ackFrame(); return; }
   state.remoteDecoding++;
   decodeJpegBitmap(bytes).then((bitmap) => {
     try {
-      if (remoteCanvas.width !== bitmap.width || remoteCanvas.height !== bitmap.height) {
-        remoteCanvas.width = bitmap.width;
-        remoteCanvas.height = bitmap.height;
-      }
-      const aspect = bitmap.width / bitmap.height;
-      if (IS_LINUX && API && API.setStreamAspect && Math.abs(aspect - lastSentStreamAspect) > 0.05) {
-        lastSentStreamAspect = aspect;
-        API.setStreamAspect(aspect);
-      }
-      updateDockLayout();
-      remoteCtx.drawImage(bitmap, 0, 0);
+      drawRemoteFrame(bitmap, bitmap.width, bitmap.height);
       if (typeof bitmap.close === 'function') bitmap.close();
-      state.lastRemoteFrameAt = Date.now();
-      setNoSignal(false);
     } catch (_) {
     } finally {
       state.remoteDecoding = Math.max(0, state.remoteDecoding - 1);

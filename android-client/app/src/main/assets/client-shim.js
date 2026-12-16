@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * Camcore Client V1.10 - Android
+ * Camcore Client V1.12 - Android
  *
  * Implementa a mesma API `window.electronAPI` usada pela interface do cliente
  * Linux (linux-client/ui/index.html). A descoberta UDP e o ciclo de vida do
@@ -13,13 +13,14 @@
   const bridge = window.AndroidCamcoreClientBridge;
   if (!bridge) return;
 
-  const APP_NAME = 'Camcore Client V1.10';
-  const APP_VERSION = '1.10.0';
+  const APP_NAME = 'Camcore Client V1.12';
+  const APP_VERSION = '1.12.0';
   const WS_PORT = 8765;
   const DISCOVERY_PORT = 8766;
   const PROTOCOL_VERSION = 2;
   const MEDIA_VIDEO = 1;
   const MEDIA_AUDIO = 2;
+  const MEDIA_H264 = 3;
   const SETTINGS_KEY = 'camcore_android_settings';
 
   function noop() {}
@@ -526,6 +527,10 @@
 
     if (msg.type === 'producer_hello' || msg.type === 'status' || msg.type === 'producer_status') {
       if (active) active.producerStatus = msg;
+      if (msg.width > 0 && msg.height > 0) {
+        frameStats.width = msg.width;
+        frameStats.height = msg.height;
+      }
       const cameraReady = msg.cameraReady !== false;
       const label = msg.deviceName || (active && active.target ? active.target.name : 'Android');
       if (msg.type === 'producer_hello') {
@@ -601,6 +606,13 @@
         pendingVideo++;
         emit('camcore:media', MEDIA_VIDEO, payload);
       }
+    } else if (type === MEDIA_H264) {
+      // Servidor Android V1.12: access unit H.264 Annex-B. Não descartar
+      // P-frames aqui; o decoder re-sincroniza em keyframes e controla a fila.
+      frameStats.videoFrames++;
+      frameStats.bytes += payload.length;
+      if (active) active.codec = 'h264';
+      emit('camcore:media', MEDIA_H264, payload);
     } else if (type === MEDIA_AUDIO) {
       frameStats.audioChunks++;
       frameStats.audioBytes += payload.length;

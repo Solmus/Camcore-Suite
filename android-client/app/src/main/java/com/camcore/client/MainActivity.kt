@@ -32,7 +32,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.system.exitProcess
 
 /**
- * Camcore Client V1.10 - Android
+ * Camcore Client V1.12 - Android
  *
  * Cliente (consumidor) do Camcore Suite. Reaproveita a interface e o protocolo
  * do cliente Linux:
