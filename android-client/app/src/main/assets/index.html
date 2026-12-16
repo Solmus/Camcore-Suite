@@ -1499,6 +1499,8 @@ function applyProducerStatus(msg) {
   if (!msg) return;
   if (typeof msg.videoEnabled === 'boolean') state.videoEnabled = msg.videoEnabled;
   if (typeof msg.audioEnabled === 'boolean') state.audioEnabled = msg.audioEnabled;
+  if (typeof msg.flipH === 'boolean') state.flipH = msg.flipH;
+  if (typeof msg.flipV === 'boolean') state.flipV = msg.flipV;
   setPaused(msg.videoEnabled === false);
   updateToggleUI();
 }

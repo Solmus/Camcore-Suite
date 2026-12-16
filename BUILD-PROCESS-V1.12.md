@@ -172,3 +172,20 @@ qualidade caiu em relação às versões MJPEG (V1.10/V1.11).
 - Pacotes `.AppImage`, `.deb`, `.rpm` e `.sh` regenerados em `linux-client/dist/`
   e copiados para `dist/V1.12/`, com `SHA256SUMS` atualizado; APK atualizado em
   `dist/android/` e `dist/android/SHA256SUMS`.
+
+
+## Correção de espelhamento e preview (2026-12-16, pós-feedback)
+
+- O `SurfaceTexture` do Camera2 já espelha a câmera frontal. O servidor
+  agora aplica `flip_h` por cima desse espelhamento (`cfg.flipH xor front`),
+  fazendo a câmera frontal iniciar **não espelhada** (imagem legível para
+  webcam); o botão de espelhar continua alternando.
+- O cliente Android V1.12 passou a decodificar H.264 via WebCodecs
+  (`h264-decoder.js`), com fallback JPEG, e sincroniza `flipH`/`flipV` pelo
+  status do servidor, resetando uma vez por conexão um flip deixado por sessão
+  anterior.
+- Preview do cliente Linux voltou à resolução nativa do stream (até 1280 px,
+  30 fps, MJPEG `-q:v 2`). A câmera virtual continua recebendo o H.264 720p30
+  original em `/dev/video10` (YU12).
+- `tools/release.sh` passou a publicar e validar também o APK cliente
+  (`dist/android-client/Camcore-Client-V1.12.apk`).

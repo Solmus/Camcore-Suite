@@ -49,6 +49,7 @@ VER="${VERSION#v}"                       # ex.: 1.12
 FILE_PREFIX="camcore_client_V${VER}"     # ex.: camcore_client_V1.12
 DIST_LINUX="dist/V${VER}"
 DIST_ANDROID="dist/android"
+DIST_ANDROID_CLIENT="dist/android-client"
 
 # ---------------------------------------------------------------------------
 # Pre-requisitos
@@ -82,6 +83,7 @@ else
     APK_PATH="$DIST_ANDROID/Camcore-Suite-V${VER}.apk"
 fi
 APK_NAME="$(basename "$APK_PATH")"
+CLIENT_APK_PATH="$DIST_ANDROID_CLIENT/Camcore-Client-V${VER}.apk"
 if [ -f "$DIST_LINUX/${FILE_PREFIX}.AppImage" ]; then
     APPIMAGE_PATH="$DIST_LINUX/${FILE_PREFIX}.AppImage"
 else
@@ -93,6 +95,7 @@ ASSETS=(
     "$APPIMAGE_PATH"
     "$DIST_LINUX/${FILE_PREFIX}.sh"
     "$APK_PATH"
+    "$CLIENT_APK_PATH"
 )
 
 [ -f "$NOTES" ] || die "Notas da release nao encontradas: $NOTES"
@@ -106,12 +109,17 @@ log "Conferindo checksums dos instaladores..."
 log "Conferindo checksum do APK..."
 ( cd "$DIST_ANDROID" && sha256sum -c SHA256SUMS )
 
+log "Conferindo checksum do APK cliente..."
+( cd "$DIST_ANDROID_CLIENT" && sha256sum -c SHA256SUMS )
+
 SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}"
 APKSIGNER="$(ls "$SDK"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1 || true)"
 if [ -n "${APKSIGNER:-}" ]; then
     log "Verificando assinatura do APK..."
     "$APKSIGNER" verify "$APK_PATH" >/dev/null 2>&1 \
         || die "APK sem assinatura valida: $APK_PATH"
+    "$APKSIGNER" verify "$CLIENT_APK_PATH" >/dev/null 2>&1 \
+        || die "APK cliente sem assinatura valida: $CLIENT_APK_PATH"
 else
     warn "apksigner nao encontrado (SDK: $SDK); pulando verificacao de assinatura."
 fi

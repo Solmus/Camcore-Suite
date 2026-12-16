@@ -526,7 +526,18 @@
     }
 
     if (msg.type === 'producer_hello' || msg.type === 'status' || msg.type === 'producer_status') {
-      if (active) active.producerStatus = msg;
+      if (active) {
+        active.producerStatus = msg;
+        // Um flip deixado por uma sessão anterior não deve fazer o novo
+        // cliente iniciar espelhado; volta ao padrão (não espelhado) uma vez.
+        if (!active.flipChecked) {
+          active.flipChecked = true;
+          if (msg.flipH || msg.flipV) {
+            sendJson({ type: 'control', action: 'flip_h', value: false });
+            sendJson({ type: 'control', action: 'flip_v', value: false });
+          }
+        }
+      }
       if (msg.width > 0 && msg.height > 0) {
         frameStats.width = msg.width;
         frameStats.height = msg.height;

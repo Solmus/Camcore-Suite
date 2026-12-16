@@ -820,7 +820,10 @@ class NativeCapture(
             // Android: rotação positiva é horário; OpenGL usa anti-horário.
             Matrix.rotateM(mvpMatrix, 0, -rotation.toFloat(), 0f, 0f, 1f)
         }
-        val flipH = cfg.flipH
+        // A matriz do SurfaceTexture já espelha a câmera frontal. Para uso
+        // como webcam o padrão deve ser a imagem "legível" (não espelhada),
+        // então o flip_h do usuário é aplicado por cima desse espelhamento.
+        val flipH = cfg.flipH xor (lensFacing == CameraCharacteristics.LENS_FACING_FRONT)
         val flipV = cfg.flipV
         if (flipH || flipV) {
             // Espelha no espaço já rotacionado, compensando a orientação do texto.

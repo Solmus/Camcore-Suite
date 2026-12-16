@@ -152,3 +152,14 @@ npx electron-builder --linux AppImage deb --x64
   `trySetVirtualCamFormat` falha; o cliente usa o formato atual e escala para
   ele (nunca escreve quadro de tamanho diferente do anunciado).
 - Se a energia acabar, este arquivo + `git diff` contêm o plano e o estado.
+
+
+## Ajustes pós-feedback do cliente Android/Linux
+
+- Câmera frontal do servidor inicia sem espelhamento (flip aplicado sobre a
+  matriz do SurfaceTexture); botão de flip continua alternando.
+- Cliente Android V1.12 com H.264/WebCodecs, sincronização de flip e reset de
+  estado residual por conexão.
+- Preview Linux em resolução nativa (até 1280 px, 30 fps, MJPEG q2);
+  câmera virtual permanece 720p30 H.264/YU12.
+- Release v1.12 atualizada com APK cliente e servidor + instaladores Linux.

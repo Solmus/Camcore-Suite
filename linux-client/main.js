@@ -1086,9 +1086,10 @@ function ensurePreviewDecoder() {
       // Decoder de baixa latência (sem frame threading).
       '-threads', '1', '-flags', 'low_delay',
       '-f', 'h264', '-framerate', '30', '-i', 'pipe:0',
-      // Preview nítido: até 960 px no maior lado, sem upscaling, ~10 fps.
-      '-vf', 'fps=10,scale=960:960:force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuvj420p',
-      '-c:v', 'mjpeg', '-q:v', '3',
+      // Preview com a mesma resolução do stream (até 1280 px no maior lado)
+      // e 30 fps; a câmera virtual continua recebendo o H.264 original.
+      '-vf', 'fps=30,scale=1280:1280:force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuvj420p',
+      '-c:v', 'mjpeg', '-q:v', '2',
       '-flush_packets', '1',
       '-f', 'mjpeg', 'pipe:1'
     ], { stdio: ['pipe', 'pipe', 'ignore'] });
