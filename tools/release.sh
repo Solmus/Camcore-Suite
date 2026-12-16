@@ -3,8 +3,8 @@
 # Camcore Suite - publica a release no GitHub (tag + assets).
 #
 # Uso:
-#   tools/release.sh              # publica a versao padrao (v1.10)
-#   tools/release.sh v1.10        # publica a versao indicada
+#   tools/release.sh              # publica a versao padrao (v1.12)
+#   tools/release.sh v1.12        # publica a versao indicada
 #   tools/release.sh --force      # permite mover tag/historico divergente
 #   tools/release.sh --help
 #
@@ -23,7 +23,7 @@ set -Eeuo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
-VERSION="v1.10"
+VERSION="v1.12"
 FORCE=0
 
 log()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
@@ -45,10 +45,9 @@ for arg in "$@"; do
     esac
 done
 
-VER="${VERSION#v}"                       # ex.: 1.10
-FILE_PREFIX="camcore_client_V${VER}"     # ex.: camcore_client_V1.10
-APK_NAME="Camcore-Suite-V${VER}.apk"     # ex.: Camcore-Suite-V1.10.apk
-DIST_LINUX="dist/V1.10"
+VER="${VERSION#v}"                       # ex.: 1.12
+FILE_PREFIX="camcore_client_V${VER}"     # ex.: camcore_client_V1.12
+DIST_LINUX="dist/V${VER}"
 DIST_ANDROID="dist/android"
 
 # ---------------------------------------------------------------------------
@@ -77,12 +76,23 @@ fi
 # Arquivos e integridade
 # ---------------------------------------------------------------------------
 NOTES="$DIST_LINUX/INSTALACAO-V${VER}.md"
+if [ -f "$DIST_ANDROID/Camcore_server_V${VER}.apk" ]; then
+    APK_PATH="$DIST_ANDROID/Camcore_server_V${VER}.apk"
+else
+    APK_PATH="$DIST_ANDROID/Camcore-Suite-V${VER}.apk"
+fi
+APK_NAME="$(basename "$APK_PATH")"
+if [ -f "$DIST_LINUX/${FILE_PREFIX}.AppImage" ]; then
+    APPIMAGE_PATH="$DIST_LINUX/${FILE_PREFIX}.AppImage"
+else
+    APPIMAGE_PATH="$DIST_LINUX/${FILE_PREFIX}.appimage"
+fi
 ASSETS=(
     "$DIST_LINUX/${FILE_PREFIX}.deb"
     "$DIST_LINUX/${FILE_PREFIX}.rpm"
-    "$DIST_LINUX/${FILE_PREFIX}.appimage"
+    "$APPIMAGE_PATH"
     "$DIST_LINUX/${FILE_PREFIX}.sh"
-    "$DIST_ANDROID/${APK_NAME}"
+    "$APK_PATH"
 )
 
 [ -f "$NOTES" ] || die "Notas da release nao encontradas: $NOTES"
@@ -100,8 +110,8 @@ SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}"
 APKSIGNER="$(ls "$SDK"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1 || true)"
 if [ -n "${APKSIGNER:-}" ]; then
     log "Verificando assinatura do APK..."
-    "$APKSIGNER" verify "$DIST_ANDROID/$APK_NAME" >/dev/null 2>&1 \
-        || die "APK sem assinatura valida: $DIST_ANDROID/$APK_NAME"
+    "$APKSIGNER" verify "$APK_PATH" >/dev/null 2>&1 \
+        || die "APK sem assinatura valida: $APK_PATH"
 else
     warn "apksigner nao encontrado (SDK: $SDK); pulando verificacao de assinatura."
 fi

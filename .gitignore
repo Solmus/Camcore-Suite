@@ -16,6 +16,10 @@ android-server/.gradle/
 android-server/build/
 android-server/app/build/
 android-server/local.properties
+android-client/.gradle/
+android-client/build/
+android-client/app/build/
+android-client/local.properties
 
 # Assinatura do APK (NUNCA versionar a keystore nem as senhas)
 android-server/keystore/
@@ -39,6 +43,7 @@ build/
 # (AppImage e .sh passam de 100 MiB, limite do GitHub para arquivos no git.)
 # ---------------------------------------------------------------------------
 dist/**/*.appimage
+dist/**/*.AppImage
 dist/**/*.deb
 dist/**/*.rpm
 dist/**/*.sh

@@ -1,7 +1,7 @@
 {
   "name": "camcore-client",
-  "version": "1.10.0",
-  "description": "Camcore Client V1.10 - Webcam e microfone do smartphone Android para Linux (USB, Wi-Fi e IP)",
+  "version": "1.12.0",
+  "description": "Camcore Client V1.12 - Webcam e microfone do smartphone Android para Linux (USB, Wi-Fi e IP)",
   "main": "main.js",
   "author": {
     "name": "Camcore",
@@ -25,9 +25,9 @@
   },
   "build": {
     "appId": "com.camcore.client",
-    "productName": "Camcore Client V1.10",
+    "productName": "Camcore Client V1.12",
     "executableName": "camcore-client",
-    "artifactName": "camcore_client_V1.10.${ext}",
+    "artifactName": "camcore_client_V1.12.${ext}",
     "compression": "normal",
     "files": [
       "main.js",
@@ -55,7 +55,7 @@
       "vendor": "Camcore",
       "desktop": {
         "entry": {
-          "Name": "Camcore Client V1.10",
+          "Name": "Camcore Client V1.12",
           "GenericName": "Webcam Client",
           "Comment": "Webcam e microfone do smartphone Android para Linux",
           "Keywords": "camcore;webcam;camera;video;android;obs;",
@@ -104,7 +104,7 @@
       "afterRemove": "build/after-remove.sh",
       "fpm": [
         "--rpm-summary",
-        "Camcore Client V1.10 - Webcam e microfone do Android para Linux"
+        "Camcore Client V1.12 - Webcam e microfone do Android para Linux"
       ]
     }
   }

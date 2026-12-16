@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#090d16">
-<title>Camcore Suite V1.0.9</title>
+<title>Camcore Suite V1.12</title>
 <link rel="icon" type="image/svg+xml" href="logo.svg">
 <style>
   :root {
@@ -51,6 +51,13 @@
   body.platform-android #capture-canvas,
   body.platform-browser #capture-canvas { display: block; }
   body.platform-linux #remote-canvas { display: block; }
+
+  /* No Android Server a prévia é renderizada nativamente atrás do WebView. */
+  html.android-preview, html.android-preview body,
+  body.platform-android, body.platform-android #stage {
+    background: transparent !important;
+  }
+  body.platform-android #capture-canvas { display: none !important; }
 
   #no-signal {
     position: absolute; inset: 0;
@@ -393,7 +400,7 @@
         <img src="logo.svg" alt="Camcore Logo">
         <div class="about-meta">
           <strong>Camcore Suite</strong>
-          <span>Versão 1.0.9 • Linux Client &amp; Android Server</span>
+          <span>Versão 1.12 • Android Server</span>
         </div>
       </div>
       <p>Solução de transmissão de câmera e áudio em baixa latência do smartphone Android para o desktop Linux via cabo USB (ADB) ou rede Wi-Fi local.</p>
@@ -480,7 +487,7 @@
   <!-- Painel Engrenagem (Configurações com Contribuir, Reportar, Sobre, Leia-me) -->
   <div id="gear-panel" class="floating-panel" onclick="event.stopPropagation()">
     <div class="panel-header">
-      <span>Configurações • Camcore V1.0.9</span>
+      <span>Configurações • Camcore V1.12</span>
     </div>
 
     <div class="gear-box" id="linux-only">
@@ -517,7 +524,7 @@
 
     <div class="gear-link-item" onclick="openModal('about-modal-backdrop')">
       <span>Sobre</span>
-      <span class="gear-badge">V1.0.9</span>
+      <span class="gear-badge">V1.12</span>
     </div>
 
     <div class="gear-link-item" onclick="openModal('readme-modal-backdrop')">
@@ -651,13 +658,26 @@ const state = {
   flipV: false,
   fitContain: false,
   cameraReady: false,
+  videoReady: false,
+  audioReady: false,
+  nativeStatus: {},
+  nativeError: '',
   consumers: 0,
   streaming: false,
   producerWs: null,
   producerTimer: null,
   previewRaf: 0,
+  previewTimer: 0,
   lastEncodeAt: 0,
-  encoding: false,
+  videoFrameReader: null,
+  videoFrameLoop: false,
+  latestVideoFrame: null,
+  lastVideoFrameAt: 0,
+  streamStartedAt: 0,
+  lastProcessorRestartAt: 0,
+  lastCameraRestartAt: 0,
+  cameraRestarting: false,
+  framesStalled: false,
   bridgeInfo: {},
   remoteDecoding: 0,
   audioCtx: null,
@@ -674,6 +694,7 @@ const state = {
 };
 
 window.addEventListener('DOMContentLoaded', () => {
+  if (IS_ANDROID) document.documentElement.classList.add('android-preview');
   document.body.classList.add(`platform-${PLATFORM}`);
   syncSelectors();
   updateDockLayout();
@@ -685,12 +706,42 @@ window.addEventListener('DOMContentLoaded', () => {
   document.addEventListener('pointerdown', resumeAndroidAudio, { passive: true });
 });
 
+window.camcoreNativeStatus = (st) => {
+  if (!IS_ANDROID || state.sessionTerminated || !st) return;
+  state.nativeStatus = { ...state.nativeStatus, ...st };
+  state.videoReady = !!st.videoReady;
+  state.audioReady = !!st.audioReady;
+  state.cameraReady = !!(st.videoReady || st.audioReady);
+  state.nativeError = st.error || '';
+  if (typeof st.videoEnabled === 'boolean') state.videoEnabled = st.videoEnabled;
+  if (typeof st.audioEnabled === 'boolean') state.audioEnabled = st.audioEnabled;
+  if (st.facing) state.facingMode = st.facing;
+  if (st.resolution) state.resolution = st.resolution;
+  if (st.fps) state.fps = Number(st.fps) || state.fps;
+  if (typeof st.flipH === 'boolean') state.flipH = st.flipH;
+  if (typeof st.flipV === 'boolean') state.flipV = st.flipV;
+  if (typeof st.autoRotate === 'boolean') state.autoRotate = st.autoRotate;
+  syncSelectors();
+  updateToggleUI();
+  if (state.videoReady) setNoSignal(false);
+  else if (!state.videoEnabled) setNoSignal(false);
+  else if (st.error) setNoSignal(true, 'Câmera nativa', String(st.error), 'ERRO');
+  const consumers = Number(st.consumers);
+  if (Number.isFinite(consumers)) state.consumers = consumers;
+  const streaming = !!st.videoReady && state.videoEnabled && state.consumers > 0;
+  state.streaming = streaming;
+  setStatusUI(streaming ? 'connected' : (state.consumers > 0 ? 'connected' : 'searching'),
+    streaming ? 'Transmitindo' : (state.videoReady ? (state.consumers > 0 ? 'Conectado' : 'Aguardando Linux') : 'Iniciando câmera...'));
+};
+
 window.camcoreConsumersChanged = (count) => {
   if (state.sessionTerminated || state.isClosing) return;
   state.consumers = Number(count) || 0;
   if (!IS_ANDROID) return;
   if (state.consumers > 0) {
-    state.streaming = !!state.stream;
+    state.streaming = IS_ANDROID
+      ? (!!state.videoReady && state.videoEnabled)
+      : !!state.stream;
     setStatusUI('connected', state.streaming ? 'Transmitindo' : 'Conectado');
   } else {
     state.streaming = false;
@@ -908,7 +959,13 @@ function updateAndroidInfo() {
   // Cobre o caso em que o cliente conecta antes da página terminar de carregar
   // e o callback nativo "camcoreConsumersChanged" se perde (conectado, mas
   // sem vídeo até reabrir o app).
-  const shouldStream = clients > 0 && state.cameraReady && state.videoEnabled;
+  if (IS_ANDROID && window.AndroidCamcoreBridge && window.AndroidCamcoreBridge.getNativeStatus) {
+    try {
+      const nativeSt = JSON.parse(window.AndroidCamcoreBridge.getNativeStatus() || '{}');
+      if (nativeSt && Object.keys(nativeSt).length) window.camcoreNativeStatus(nativeSt);
+    } catch (_) {}
+  }
+  const shouldStream = clients > 0 && state.videoReady && state.videoEnabled;
   if (shouldStream !== state.streaming) {
     state.streaming = shouldStream;
     setStatusUI(shouldStream ? 'connected' : (clients > 0 ? 'connected' : 'searching'),
@@ -951,6 +1008,7 @@ function connectProducer() {
       return;
     }
     if (msg.type === 'control') applyRemoteControl(msg);
+    if (msg.type === 'ui_control') applyUiControl(msg);
     if (msg.type === 'consumer_hello') sendProducerStatus();
   };
 
@@ -983,21 +1041,83 @@ function applyRemoteControl(cmd) {
   }
 }
 
+// Controle já aplicado no Kotlin: atualiza apenas a UI/estado local.
+function applyUiControl(cmd) {
+  if (!cmd || !cmd.action) return;
+  switch (cmd.action) {
+    case 'switch_camera':
+      state.facingMode = state.facingMode === 'environment' ? 'user' : 'environment';
+      break;
+    case 'toggle_video':
+      state.videoEnabled = !state.videoEnabled;
+      setPaused(!state.videoEnabled);
+      if (state.videoEnabled) {
+        state.lastEncodeAt = 0;
+        if (!IS_ANDROID) startPreviewLoop();
+      } else if (!IS_ANDROID) {
+        stopPreviewLoop();
+      }
+      break;
+    case 'toggle_audio':
+      state.audioEnabled = !state.audioEnabled;
+      break;
+    case 'resolution':
+      if (resMap[cmd.value]) {
+        state.resolution = cmd.value;
+        localStorage.setItem('camcore_resolution', state.resolution);
+      }
+      break;
+    case 'fps':
+      state.fps = parseInt(cmd.value, 10) || state.fps;
+      localStorage.setItem('camcore_fps', String(state.fps));
+      break;
+    case 'auto_rotate':
+      state.autoRotate = cmd.value !== false;
+      break;
+    case 'flip_h':
+      state.flipH = cmd.value !== false;
+      break;
+    case 'flip_v':
+      state.flipV = cmd.value !== false;
+      break;
+    case 'fit':
+      setFitContain(cmd.value !== false);
+      break;
+    case 'autofocus':
+      showToast('Foco automático');
+      break;
+  }
+  syncSelectors();
+  updateToggleUI();
+  sendProducerStatus();
+}
+
+// Aplicado nativamente no Kotlin (MainActivity.handleConsumerControl);
+// aqui apenas sincroniza seletores/toggles sem reenviar o comando.
+window.camcoreApplyRemoteControl = (cmd) => applyUiControl(cmd);
+
 function sendProducerStatus() {
+  const nativeSt = state.nativeStatus || {};
   sendProducerJson({
     type: 'status',
+    codec: IS_ANDROID ? 'h264' : 'mjpeg',
     videoEnabled: state.videoEnabled,
     audioEnabled: state.audioEnabled,
     resolution: state.resolution,
     fps: state.fps,
+    width: IS_ANDROID ? (nativeSt.width || 0) : 0,
+    height: IS_ANDROID ? (nativeSt.height || 0) : 0,
     rotation: state.rotation,
     autoRotate: state.autoRotate,
     flipH: state.flipH,
     flipV: state.flipV,
     fitContain: state.fitContain,
     cameraReady: state.cameraReady,
+    videoReady: state.videoReady,
+    audioReady: state.audioReady,
     streaming: state.streaming,
-    consumers: state.consumers
+    consumers: state.consumers,
+    error: state.nativeError || ''
   });
 }
 
@@ -1013,8 +1133,49 @@ function sendProducerBinary(buffer) {
   try { state.producerWs.send(buffer); return true; } catch (_) { return false; }
 }
 
+function startAndroidNativeCapture() {
+  if (state.sessionTerminated) return;
+  const bridge = window.AndroidCamcoreBridge;
+  if (!bridge || !bridge.startNativeCapture) {
+    state.cameraReady = false;
+    setStatusUI('error', 'Bridge nativa indisponível');
+    return;
+  }
+  state.streamStartedAt = performance.now();
+  state.stream = null;
+  state.videoFrameLoop = false;
+  let ok = false;
+  try {
+    ok = !!bridge.startNativeCapture(
+      state.resolution, state.fps, state.facingMode,
+      state.videoEnabled, state.audioEnabled, state.flipH, state.flipV
+    );
+  } catch (e) {
+    state.nativeError = e && e.message ? e.message : 'Falha ao iniciar captura nativa';
+  }
+  state.cameraReady = ok;
+  if (ok) {
+    state.videoReady = state.videoReady || !!state.nativeStatus.videoReady;
+    setNoSignal(false);
+    setStatusUI(state.streaming ? 'connected' : 'searching', state.videoEnabled ? 'Iniciando câmera...' : 'Câmera desligada');
+  } else if (state.nativeError) {
+    setStatusUI('error', state.nativeError);
+    setNoSignal(true, 'Câmera nativa', state.nativeError, 'ERRO');
+  } else {
+    setStatusUI('searching', 'Aguardando permissão...');
+    setNoSignal(true, 'Permissão necessária', 'Conceda câmera e microfone para iniciar', 'NATIVO');
+  }
+  updateToggleUI();
+  sendProducerStatus();
+}
+
 async function startCamera() {
   if (state.sessionTerminated) return;
+  if (IS_ANDROID) {
+    startAndroidNativeCapture();
+    return;
+  }
+  state.streamStartedAt = performance.now();
   stopCameraStream();
   state.cameraReady = false;
 
@@ -1046,9 +1207,12 @@ async function startCamera() {
   try { await videoEl.play(); } catch (_) {}
 
   state.cameraReady = true;
+  state.framesStalled = false;
+  state.streamStartedAt = performance.now();
   setNoSignal(false);
   applyMediaTrackStates();
   setupCaptureAudio(stream);
+  startVideoFrameProcessor(stream);
   startPreviewLoop();
   setTimeout(computeAutoRotation, 300);
   sendProducerStatus();
@@ -1062,9 +1226,21 @@ async function startCamera() {
 }
 
 function stopCameraStream() {
-  cancelAnimationFrame(state.previewRaf);
-  state.previewRaf = 0;
+  stopPreviewLoop();
+  stopVideoFrameProcessor();
   state.streaming = false;
+  if (IS_ANDROID) {
+    try {
+      if (window.AndroidCamcoreBridge && window.AndroidCamcoreBridge.stopNativeCapture) {
+        window.AndroidCamcoreBridge.stopNativeCapture();
+      }
+    } catch (_) {}
+    state.stream = null;
+    state.cameraReady = false;
+    state.videoReady = false;
+    state.audioReady = false;
+    return;
+  }
   if (state.stream) {
     state.stream.getTracks().forEach((t) => { try { t.stop(); } catch (_) {} });
     state.stream = null;
@@ -1074,18 +1250,138 @@ function stopCameraStream() {
 }
 
 function startPreviewLoop() {
-  cancelAnimationFrame(state.previewRaf);
-  const loop = () => {
+  stopPreviewLoop();
+  if (IS_ANDROID && window.AndroidCamcoreBridge && window.AndroidCamcoreBridge.setCaptureFps) {
+    try { window.AndroidCamcoreBridge.setCaptureFps(state.fps); } catch (_) {}
+  }
+  // setInterval (em vez de requestAnimationFrame) continua disparando quando
+  // o app está em segundo plano / tela bloqueada; o rAF é pausado pelo WebView
+  // assim que a janela deixa de estar visível. Em segundo plano o Chromium
+  // limita esses timers, então o nativo também chama camcoreNativeTick().
+  const interval = Math.max(10, Math.round(1000 / Math.max(1, state.fps)));
+  state.previewTimer = setInterval(() => {
     if (!state.stream || state.sessionTerminated) return;
+    if (maybeRestartCameraIfStalled()) return;
+    if (state.stream && videoEl.paused) {
+      try { videoEl.play().catch(() => {}); } catch (_) {}
+    }
+    if (state.audioCtx && state.audioCtx.state === 'suspended') {
+      state.audioCtx.resume().catch(() => {});
+    }
     drawCaptureFrame();
-    state.previewRaf = requestAnimationFrame(loop);
-  };
-  state.previewRaf = requestAnimationFrame(loop);
+  }, interval);
 }
 
-function drawCaptureFrame() {
-  const vw = videoEl.videoWidth;
-  const vh = videoEl.videoHeight;
+/* Na transição para tela apagada/segundo plano o WebView às vezes para de
+   entregar quadros do MediaStreamTrackProcessor. Primeiro recria só o
+   processador (rápido, mantém áudio); se não resolver, recria a câmera. */
+function maybeRestartCameraIfStalled() {
+  return false;
+  if (!state.stream || state.sessionTerminated || state.isClosing) return false;
+  if (typeof MediaStreamTrackProcessor !== 'function') return false;
+  const now = performance.now();
+  const startedAt = state.streamStartedAt || 0;
+  const lastFrame = state.lastVideoFrameAt || 0;
+  const lastSeen = Math.max(startedAt, lastFrame);
+  if (now - lastSeen < 700) {
+    state.framesStalled = false;
+    return false;
+  }
+  if (state.cameraRestarting) return true;
+
+  // Etapa 1: recriar apenas o processador de quadros da track atual.
+  if (!state.framesStalled && now - state.lastProcessorRestartAt > 800) {
+    state.framesStalled = true;
+    state.lastProcessorRestartAt = now;
+    const track = state.stream.getVideoTracks()[0];
+    if (track && track.readyState === 'live') {
+      startVideoFrameProcessor(state.stream);
+      return true;
+    }
+  }
+
+  // Etapa 2: se ainda não chegaram quadros, reabrir a câmera.
+  if (now - state.lastProcessorRestartAt < 500) return true;
+  if (now - state.lastCameraRestartAt < 1500) return true;
+  state.lastCameraRestartAt = now;
+  state.cameraRestarting = true;
+  Promise.resolve(startCamera())
+    .catch(() => {})
+    .finally(() => { state.cameraRestarting = false; });
+  return true;
+}
+
+function stopPreviewLoop() {
+  cancelAnimationFrame(state.previewRaf);
+  state.previewRaf = 0;
+  if (state.previewTimer) {
+    clearInterval(state.previewTimer);
+    state.previewTimer = 0;
+  }
+}
+
+/* Lê os quadros direto da track de câmera. Com a tela apagada o WebView
+   deixa de atualizar o <video> (imagem congela), mas a track continua
+   entregando ~30 quadros/s. */
+function startVideoFrameProcessor(stream) {
+  stopVideoFrameProcessor();
+  if (!stream || typeof MediaStreamTrackProcessor !== 'function') return;
+  const track = stream.getVideoTracks()[0];
+  if (!track) return;
+
+  let processor;
+  try {
+    processor = new MediaStreamTrackProcessor({ track });
+  } catch (_) {
+    return;
+  }
+
+  const reader = processor.readable.getReader();
+  state.videoFrameReader = reader;
+  state.videoFrameLoop = true;
+
+  (async () => {
+    try {
+      while (state.videoFrameLoop && state.videoFrameReader === reader) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (!state.videoFrameLoop || state.videoFrameReader !== reader) {
+          try { value.close(); } catch (_) {}
+          break;
+        }
+        const previous = state.latestVideoFrame;
+        state.latestVideoFrame = value;
+        state.lastVideoFrameAt = performance.now();
+        if (previous) {
+          try { previous.close(); } catch (_) {}
+        }
+        if (!state.sessionTerminated && state.stream) {
+          try { drawCaptureFrame(); } catch (_) {}
+        }
+      }
+    } catch (_) {}
+  })();
+}
+
+function stopVideoFrameProcessor() {
+  state.videoFrameLoop = false;
+  const reader = state.videoFrameReader;
+  state.videoFrameReader = null;
+  if (reader) {
+    try { reader.cancel().catch(() => {}); } catch (_) {}
+  }
+  if (state.latestVideoFrame) {
+    try { state.latestVideoFrame.close(); } catch (_) {}
+    state.latestVideoFrame = null;
+  }
+  state.lastVideoFrameAt = 0;
+}
+
+function drawCaptureFrame(force) {
+  const frame = state.latestVideoFrame;
+  const source = frame || videoEl;
+  const vw = frame ? frame.displayWidth : videoEl.videoWidth;
+  const vh = frame ? frame.displayHeight : videoEl.videoHeight;
   if (!vw || !vh) return;
 
   const sideways = Math.abs(state.rotation % 180) === 90;
@@ -1101,7 +1397,7 @@ function drawCaptureFrame() {
   captureCtx.translate(cw / 2, ch / 2);
   captureCtx.rotate((state.rotation * Math.PI) / 180);
   captureCtx.scale(state.flipH ? -1 : 1, state.flipV ? -1 : 1);
-  captureCtx.drawImage(videoEl, -vw / 2, -vh / 2, vw, vh);
+  captureCtx.drawImage(source, -vw / 2, -vh / 2, vw, vh);
   captureCtx.restore();
 
   if (!state.videoEnabled) {
@@ -1111,26 +1407,33 @@ function drawCaptureFrame() {
 
   const now = performance.now();
   const interval = 1000 / Math.max(1, state.fps);
-  if (state.consumers > 0 && state.videoEnabled && !state.encoding && now - state.lastEncodeAt >= interval) {
+  // Tolerância para o intervalo arredondado do setInterval não pular quadros.
+  if (state.consumers > 0 && state.videoEnabled &&
+      (force || now - state.lastEncodeAt >= interval * 0.9)) {
     state.lastEncodeAt = now;
-    state.encoding = true;
     const quality = state.resolution === '4k' ? 0.52 : state.resolution === '1080p' ? 0.62 : 0.72;
-    captureCanvas.toBlob(async (blob) => {
-      try {
-        if (!blob) return;
-        const arrayBuffer = await blob.arrayBuffer();
-        const packet = new Uint8Array(1 + arrayBuffer.byteLength);
+    // Codificação síncrona: canvas.toBlob() depende do compositor do WebView
+    // e fica praticamente parado (≈0,3 fps) com a tela apagada/bloqueada.
+    try {
+      const dataUrl = captureCanvas.toDataURL('image/jpeg', quality);
+      const comma = dataUrl.indexOf(',');
+      if (comma > 0) {
+        const binary = atob(dataUrl.slice(comma + 1));
+        const packet = new Uint8Array(1 + binary.length);
         packet[0] = 1;
-        packet.set(new Uint8Array(arrayBuffer), 1);
+        for (let i = 0; i < binary.length; i++) packet[i + 1] = binary.charCodeAt(i);
         sendProducerBinary(packet.buffer);
-      } catch (_) {} finally {
-        state.encoding = false;
       }
-    }, 'image/jpeg', quality);
+    } catch (_) {}
   }
 }
 
 function computeAutoRotation() {
+  if (IS_ANDROID) {
+    // A rotação é aplicada no pipeline nativo Camera2/MediaCodec.
+    state.rotation = 0;
+    return;
+  }
   if (!state.autoRotate) {
     state.rotation = 0;
     sendProducerStatus();
@@ -1198,6 +1501,25 @@ function resumeAndroidAudio() {
   if (state.audioCtx && state.audioCtx.state === 'suspended') state.audioCtx.resume().catch(() => {});
 }
 
+document.addEventListener('visibilitychange', () => {
+  if (!state.sessionTerminated) resumeAndroidAudio();
+});
+
+window.camcoreNativeTick = () => {
+  if (IS_ANDROID) return;
+  if (state.sessionTerminated || !state.stream) return;
+  if (maybeRestartCameraIfStalled()) return;
+  if (videoEl.paused) {
+    try { videoEl.play().catch(() => {}); } catch (_) {}
+  }
+  resumeAndroidAudio();
+  // Quando o processador de quadros está ativo os frames chegam sozinhos e
+  // são codificados na própria chegada; o pump nativo fica só como fallback.
+  const liveFrames = state.latestVideoFrame &&
+    (performance.now() - state.lastVideoFrameAt) < 500;
+  if (!liveFrames) drawCaptureFrame(true);
+};
+
 /* Controles */
 function changeResolution(value) {
   if (!resMap[value]) return;
@@ -1226,7 +1548,17 @@ function switchCamera() {
 }
 
 function toggleVideo() {
-  if (IS_ANDROID || PLATFORM === 'browser') {
+  if (IS_ANDROID) {
+    state.videoEnabled = !state.videoEnabled;
+    try {
+      if (window.AndroidCamcoreBridge && window.AndroidCamcoreBridge.setNativeVideoEnabled) {
+        window.AndroidCamcoreBridge.setNativeVideoEnabled(state.videoEnabled);
+      }
+    } catch (_) {}
+    setPaused(!state.videoEnabled);
+    updateToggleUI();
+    sendProducerStatus();
+  } else if (PLATFORM === 'browser') {
     state.videoEnabled = !state.videoEnabled;
     applyMediaTrackStates();
     updateToggleUI();
@@ -1240,7 +1572,16 @@ function toggleVideo() {
 }
 
 function toggleAudio() {
-  if (IS_ANDROID || PLATFORM === 'browser') {
+  if (IS_ANDROID) {
+    state.audioEnabled = !state.audioEnabled;
+    try {
+      if (window.AndroidCamcoreBridge && window.AndroidCamcoreBridge.setNativeAudioEnabled) {
+        window.AndroidCamcoreBridge.setNativeAudioEnabled(state.audioEnabled);
+      }
+    } catch (_) {}
+    updateToggleUI();
+    sendProducerStatus();
+  } else if (PLATFORM === 'browser') {
     state.audioEnabled = !state.audioEnabled;
     applyMediaTrackStates();
     updateToggleUI();
@@ -1262,7 +1603,14 @@ function toggleAutoRotate() { setAutoRotate(!state.autoRotate); }
 function setAutoRotate(value) {
   state.autoRotate = !!value;
   document.getElementById('btn-auto-rot').classList.toggle('active', state.autoRotate);
-  if (IS_ANDROID || PLATFORM === 'browser') {
+  if (IS_ANDROID) {
+    try {
+      if (window.AndroidCamcoreBridge && window.AndroidCamcoreBridge.setNativeAutoRotate) {
+        window.AndroidCamcoreBridge.setNativeAutoRotate(state.autoRotate);
+      }
+    } catch (_) {}
+    sendProducerStatus();
+  } else if (PLATFORM === 'browser') {
     computeAutoRotation();
   } else {
     API.control({ action: 'auto_rotate', value: state.autoRotate });
@@ -1273,7 +1621,14 @@ function toggleFlipH() { setFlipH(!state.flipH); }
 function setFlipH(value) {
   state.flipH = !!value;
   document.getElementById('btn-flip-h').classList.toggle('active', state.flipH);
-  if (IS_ANDROID || PLATFORM === 'browser') sendProducerStatus();
+  if (IS_ANDROID) {
+    try {
+      if (window.AndroidCamcoreBridge && window.AndroidCamcoreBridge.setNativeFlip) {
+        window.AndroidCamcoreBridge.setNativeFlip(state.flipH, state.flipV);
+      }
+    } catch (_) {}
+    sendProducerStatus();
+  } else if (PLATFORM === 'browser') sendProducerStatus();
   else API.control({ action: 'flip_h', value: state.flipH });
 }
 
@@ -1281,7 +1636,14 @@ function toggleFlipV() { setFlipV(!state.flipV); }
 function setFlipV(value) {
   state.flipV = !!value;
   document.getElementById('btn-flip-v').classList.toggle('active', state.flipV);
-  if (IS_ANDROID || PLATFORM === 'browser') sendProducerStatus();
+  if (IS_ANDROID) {
+    try {
+      if (window.AndroidCamcoreBridge && window.AndroidCamcoreBridge.setNativeFlip) {
+        window.AndroidCamcoreBridge.setNativeFlip(state.flipH, state.flipV);
+      }
+    } catch (_) {}
+    sendProducerStatus();
+  } else if (PLATFORM === 'browser') sendProducerStatus();
   else API.control({ action: 'flip_v', value: state.flipV });
 }
 
@@ -1294,6 +1656,15 @@ function toggleFit() {
 async function triggerAutoFocus() {
   if (IS_LINUX) {
     API.control({ action: 'autofocus' });
+    showToast('Foco automático');
+    return;
+  }
+  if (IS_ANDROID) {
+    try {
+      if (window.AndroidCamcoreBridge && window.AndroidCamcoreBridge.triggerNativeAutoFocus) {
+        window.AndroidCamcoreBridge.triggerNativeAutoFocus();
+      }
+    } catch (_) {}
     showToast('Foco automático');
     return;
   }

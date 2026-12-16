@@ -112,3 +112,29 @@ Saída: `android-server/app/build/outputs/apk/release/app-release.apk`, copiada 
 - `.rpm` inspecionado com `rpm -qip` / `rpm -qlp`; scripts de pós-instalação
   contêm a limpeza de resíduos e a criação do atalho.
 - Payload do `.sh` conferido por SHA-256 e extraído com sucesso.
+
+
+## Android Client (APK V1.10)
+
+Cliente consumidor para Android, baseado no cliente Linux (`linux-client`) e
+na mesma interface/protocolo:
+
+- Projeto: `android-client/`
+- `applicationId`: `com.camcore.client` (coexiste com o servidor `com.camcore.suite`)
+- `versionCode`: 10 / `versionName`: `1.10`
+- `minSdk`: 24 / `targetSdk`: 34
+- Descoberta UDP (`8766`), conexão WebSocket (`8765`), vídeo JPEG, áudio PCM,
+  controles remotos e reconexão.
+- Câmera virtual e USB/ADB não se aplicam ao Android (recurso exclusivo do Linux).
+
+```bash
+cd android-client
+./gradlew assembleRelease
+```
+
+Release assinado reaproveita a keystore do servidor via
+`android-server/keystore.properties` (mesmo certificado SHA-256
+`11:DD:...:F0:CF`), com pacote próprio `com.camcore.client`.
+
+Saída: `android-client/app/build/outputs/apk/release/app-release.apk`, copiada
+para `dist/android-client/Camcore-Client-V1.10.apk` com `SHA256SUMS`.

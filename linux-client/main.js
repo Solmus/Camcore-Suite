@@ -11,13 +11,14 @@ const { spawn } = require('child_process');
 const WebSocket = require('ws');
 const pkg = require('./package.json');
 
-const APP_NAME = 'Camcore Client V1.10';
+const APP_NAME = 'Camcore Client V1.12';
 const WS_PORT = Number(process.env.CAMCORE_WS_PORT || 8765);
 const DISCOVERY_PORT = Number(process.env.CAMCORE_DISCOVERY_PORT || 8766);
 const VIRTUAL_DEVICE = process.env.CAMCORE_V4L2_DEVICE || '/dev/video10';
 const PROTOCOL_VERSION = 2;
 const MEDIA_VIDEO = 1;
 const MEDIA_AUDIO = 2;
+const MEDIA_H264 = 3;
 
 let mainWindow = null;
 let quitting = false;
@@ -46,13 +47,26 @@ let adbPorts = new Map();
 let ffmpeg = null;
 let ffmpegRestartAt = 0;
 let ffmpegStderr = '';
+let ffmpegKind = null;
 let lastVideoSize = null;
 let virtualCam = {
   available: false,
   running: false,
   device: VIRTUAL_DEVICE,
-  message: 'Verificando câmera virtual...'
+  message: 'Verificando câmera virtual...',
+  input: null,
+  width: 0,
+  height: 0,
+  targetWidth: 0,
+  targetHeight: 0,
+  synced: false
 };
+// Preview leve (H.264 -> MJPEG) apenas para a janela do cliente.
+let previewFfmpeg = null;
+let previewRestartAt = 0;
+let previewBuffer = Buffer.alloc(0);
+let previewSynced = false;
+const H264_START_CODE = Buffer.from([0x00, 0x00, 0x01]);
 
 let frameStats = {
   videoFrames: 0,
@@ -522,11 +536,13 @@ function connectToDevice(device, options = {}) {
     reconnectAttempts = 0;
     // Mantém a reconexão no mesmo destino/transporte que realmente conectou.
     lockedTarget = { ...device };
+    lastVideoSize = null;
     active = {
       target: { ...device },
       connectedAt: Date.now(),
       deviceName: device.name,
-      producerStatus: null
+      producerStatus: null,
+      codec: null
     };
     setStatus('connected', `Conectado a ${device.name || device.ip}`, `via ${device.transport.toUpperCase()}`, {
       transport: device.transport,
@@ -724,6 +740,37 @@ function handleText(text) {
       broadcastDevices();
     }
     if (active) {
+      if (msg.codec) active.codec = msg.codec;
+      if (msg.width > 0 && msg.height > 0) {
+        const width = Number(msg.width);
+        const height = Number(msg.height);
+        const rotation = Number(msg.rotation) || 0;
+        const ratio = width / height;
+        const previous = active.streamLayout || null;
+        const sizeChanged = !previous ||
+          previous.width !== width ||
+          previous.height !== height;
+        const orientationChanged = sizeChanged || previous.rotation !== rotation;
+        lastVideoSize = { width, height };
+        frameStats.width = width;
+        frameStats.height = height;
+        active.streamLayout = {
+          width,
+          height,
+          rotation,
+          orientation: ratio >= 1 ? 'landscape' : 'portrait'
+        };
+        if (sizeChanged) {
+          // O servidor já envia os quadros na orientação atual da câmera
+          // (retrato ou paisagem, incluindo +90°/-90°). Apenas seguimos o
+          // tamanho anunciado para manter a janela e o preview sem cortes
+          // nem esticamento.
+          maybeAdaptWindowToStreamAspect(ratio);
+        }
+        if (orientationChanged) {
+          broadcast('camcore:stream-orientation', active.streamLayout);
+        }
+      }
       const transport = active.target.transport;
       const res = msg.resolution ? ` • ${String(msg.resolution).toUpperCase()}` : '';
       const fps = msg.fps ? ` • ${msg.fps} fps` : '';
@@ -772,29 +819,54 @@ function jpegSize(buffer) {
   return null;
 }
 
+function h264HasIdr(buf) {
+  let pos = 0;
+  while (pos + 4 <= buf.length) {
+    const sc = buf.indexOf(H264_START_CODE, pos);
+    if (sc < 0 || sc + 3 >= buf.length) return false;
+    const nalType = buf[sc + 3] & 0x1f;
+    if (nalType === 5) return true;
+    pos = sc + 3;
+  }
+  return false;
+}
+
 function handleBinary(data) {
   if (!data || data.length < 2) return;
   const type = data[0];
   const payload = data.subarray(1);
   if (type === MEDIA_VIDEO) {
+    // Fallback legado: MJPEG (tipo 1).
     frameStats.videoFrames++;
     frameStats.bytes += payload.length;
     const size = jpegSize(payload);
     if (size && size.width && size.height) {
       frameStats.width = size.width;
       frameStats.height = size.height;
-      if (lastVideoSize && (lastVideoSize.width !== size.width || lastVideoSize.height !== size.height)) {
-        restartVirtualCam();
-      }
       lastVideoSize = size;
+      // NUNCA reinicia/renomeia o v4l2loopback só porque a resolução mudou.
     }
-    feedVirtualCam(payload);
+    feedVirtualCam(payload, 'mjpeg');
 
     // Controle de fluxo: se o renderer estiver atrasado, descarta quadros.
     if (pendingVideo < 4) {
       pendingVideo++;
       broadcast('camcore:media', MEDIA_VIDEO, payload);
     }
+  } else if (type === MEDIA_H264) {
+    // Servidor Android V1.12: access unit H.264 Annex-B (tipo 3).
+    frameStats.videoFrames++;
+    frameStats.bytes += payload.length;
+    if (active) active.codec = 'h264';
+    // Só começa a alimentar o decoder em um keyframe (IDR) para evitar
+    // erros de PPS/SPS e atraso ao conectar no meio de um GOP.
+    const isKey = h264HasIdr(payload);
+    if (isKey) {
+      virtualCam.synced = true;
+      previewSynced = true;
+    }
+    if (virtualCam.synced) feedVirtualCam(payload, 'h264');
+    if (previewSynced) feedPreviewH264(payload);
   } else if (type === MEDIA_AUDIO) {
     frameStats.audioChunks++;
     frameStats.audioBytes += payload.length;
@@ -872,48 +944,69 @@ function trySetVirtualCamFormat(width, height) {
 }
 
 /*
- * O v4l2loopback não deixa trocar o formato enquanto alguém está lendo
- * (ex.: OBS com a fonte ativa). Se a resolução do celular mudar nesse
- * momento, o ffmpeg escreveria quadros menores do que o formato anunciado
- * pelo device, o que gera a imagem "borrada em cima e congelada embaixo".
+ * Formato FIXO da câmera virtual.
  *
- * Por isso: tentamos fixar o formato no tamanho real do vídeo; se o device
- * estiver ocupado, adaptamos os quadros ao formato que ele já anuncia.
+ * O v4l2loopback não deixa trocar o formato enquanto alguém está lendo
+ * (ex.: OBS com a fonte ativa). Se o celular mudar de 720p para 480p e o
+ * ffmpeg escrever quadros menores que o formato anunciado, o OBS gera
+ * imagem borrada/cortada. A solução definitiva é escolher o formato UMA vez
+ * ao iniciar o streaming e sempre escalar/padronizar os quadros para ele.
  */
-function pickVirtualCamSize() {
+function chooseFixedVirtualCamSize() {
+  if (virtualCam.targetWidth > 0 && virtualCam.targetHeight > 0) {
+    return { width: virtualCam.targetWidth, height: virtualCam.targetHeight };
+  }
   const desired = lastVideoSize && lastVideoSize.width > 0 && lastVideoSize.height > 0
     ? { width: lastVideoSize.width, height: lastVideoSize.height }
-    : null;
+    : { width: 1280, height: 720 };
   const current = getVirtualCamFormat();
-
-  if (desired && trySetVirtualCamFormat(desired.width, desired.height)) {
-    return { width: desired.width, height: desired.height };
+  if (trySetVirtualCamFormat(desired.width, desired.height)) {
+    return desired;
   }
   if (current) return current;
-  return desired || { width: 1280, height: 720 };
+  return desired;
 }
 
-function ensureVirtualCam() {
+function ensureVirtualCam(kind = 'h264') {
   updateVirtualCamAvailability();
   if (!virtualCam.available) return;
-  if (ffmpeg) return;
+  if (ffmpeg) {
+    if (ffmpegKind && ffmpegKind !== kind) {
+      stopVirtualCam();
+    } else {
+      return;
+    }
+  }
   if (Date.now() < ffmpegRestartAt) return;
 
-  const target = pickVirtualCamSize();
+  const target = chooseFixedVirtualCamSize();
+  virtualCam.targetWidth = target.width;
+  virtualCam.targetHeight = target.height;
+  virtualCam.width = target.width;
+  virtualCam.height = target.height;
+  virtualCam.input = kind;
+  ffmpegKind = kind;
+
   const scale = [
     `scale=${target.width}:${target.height}:force_original_aspect_ratio=decrease`,
     `pad=${target.width}:${target.height}:(ow-iw)/2:(oh-ih)/2:color=black`,
+    'setsar=1',
     'format=yuv420p'
   ].join(',');
+
+  // Baixa latência: sem frame threading do decoder (o padrão do ffmpeg
+  // segura vários quadros e adiciona ~0,7-1 s de atraso no H.264) e sem
+  // duplicação/espera de timestamps na saída.
+  const inputArgs = kind === 'mjpeg'
+    ? ['-threads', '1', '-f', 'mjpeg', '-framerate', '30', '-i', 'pipe:0']
+    : ['-threads', '1', '-flags', 'low_delay',
+       '-f', 'h264', '-framerate', '30', '-i', 'pipe:0'];
 
   const args = [
     '-hide_banner',
     '-loglevel', 'error',
-    '-fflags', 'nobuffer',
-    '-flags', 'low_delay',
-    '-f', 'mjpeg',
-    '-framerate', '30',
-    '-i', 'pipe:0',
+    ...inputArgs,
+    '-fps_mode', 'passthrough',
     '-vf', scale,
     '-f', 'v4l2',
     '-pix_fmt', 'yuv420p',
@@ -929,22 +1022,32 @@ function ensureVirtualCam() {
   }
   ffmpegStderr = '';
   virtualCam.running = true;
-  virtualCam.message = 'Enviando vídeo para a câmera virtual';
+  virtualCam.message = kind === 'h264'
+    ? `H.264 -> câmera virtual ${target.width}x${target.height}`
+    : `MJPEG -> câmera virtual ${target.width}x${target.height}`;
   broadcast('camcore:virtualcam', virtualCam);
 
-  ffmpeg.stderr.on('data', (chunk) => {
-    ffmpegStderr = (ffmpegStderr + chunk.toString()).slice(-2000);
+  const proc = ffmpeg;
+  proc.stderr.on('data', (chunk) => {
+    if (ffmpeg === proc) ffmpegStderr = (ffmpegStderr + chunk.toString()).slice(-2000);
   });
-  ffmpeg.on('error', (err) => {
+  proc.on('error', (err) => {
+    if (ffmpeg !== proc) return;
     ffmpeg = null;
+    ffmpegKind = null;
     virtualCam.running = false;
     virtualCam.message = `Erro no ffmpeg: ${err.message}`;
     broadcast('camcore:virtualcam', virtualCam);
     ffmpegRestartAt = Date.now() + 5000;
   });
-  ffmpeg.on('exit', () => {
+  proc.on('exit', () => {
+    if (ffmpeg !== proc) return;
     ffmpeg = null;
+    ffmpegKind = null;
     virtualCam.running = false;
+    virtualCam.synced = false;
+    virtualCam.targetWidth = 0;
+    virtualCam.targetHeight = 0;
     ffmpegRestartAt = Date.now() + 1500;
     if (ffmpegStderr) {
       virtualCam.message = `ffmpeg parou: ${ffmpegStderr.split('\n').filter(Boolean).slice(-2).join(' | ')}`;
@@ -953,27 +1056,129 @@ function ensureVirtualCam() {
     }
     broadcast('camcore:virtualcam', virtualCam);
   });
-  ffmpeg.stdin.on('error', () => {});
+  proc.stdin.on('error', () => {});
 }
 
-function feedVirtualCam(frame) {
+function feedVirtualCam(frame, kind = 'h264') {
   if (!virtualCam.available) return;
-  if (!ffmpeg) ensureVirtualCam();
+  if (!ffmpeg) ensureVirtualCam(kind);
   if (!ffmpeg || !ffmpeg.stdin || ffmpeg.stdin.destroyed) return;
-  if (ffmpeg.stdin.writableLength > 8 * 1024 * 1024) return;
+  // Não descartar um access unit H.264 isolado (corromperia o GOP até o
+  // próximo keyframe). Se o decoder realmente ficar para trás, reinicia e
+  // re-sincroniza no próximo IDR para manter a latência baixa.
+  if (kind === 'h264' && ffmpeg.stdin.writableLength > 2 * 1024 * 1024) {
+    virtualCam.synced = false;
+    stopVirtualCam();
+    return;
+  }
   try {
     ffmpeg.stdin.write(frame);
   } catch (_) {}
 }
 
+/* Preview leve para a janela do cliente (não interfere na câmera virtual). */
+function ensurePreviewDecoder() {
+  if (previewFfmpeg) return;
+  if (Date.now() < previewRestartAt) return;
+  try {
+    previewFfmpeg = spawn('ffmpeg', [
+      '-hide_banner', '-loglevel', 'error',
+      // Decoder de baixa latência (sem frame threading).
+      '-threads', '1', '-flags', 'low_delay',
+      '-f', 'h264', '-framerate', '30', '-i', 'pipe:0',
+      // Preview nítido: até 960 px no maior lado, sem upscaling, ~10 fps.
+      '-vf', 'fps=10,scale=960:960:force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuvj420p',
+      '-c:v', 'mjpeg', '-q:v', '3',
+      '-flush_packets', '1',
+      '-f', 'mjpeg', 'pipe:1'
+    ], { stdio: ['pipe', 'pipe', 'ignore'] });
+  } catch (_) {
+    previewFfmpeg = null;
+    previewRestartAt = Date.now() + 3000;
+    return;
+  }
+  previewBuffer = Buffer.alloc(0);
+  const proc = previewFfmpeg;
+  proc.stdout.on('data', (chunk) => feedPreviewJpeg(chunk));
+  proc.stdin.on('error', () => {});
+  proc.on('error', () => {
+    if (previewFfmpeg === proc) { previewFfmpeg = null; previewSynced = false; }
+    previewRestartAt = Date.now() + 3000;
+  });
+  proc.on('exit', () => {
+    if (previewFfmpeg === proc) { previewFfmpeg = null; previewSynced = false; }
+    previewRestartAt = Date.now() + 1000;
+  });
+}
+
+function feedPreviewH264(frame) {
+  ensurePreviewDecoder();
+  const proc = previewFfmpeg;
+  if (!proc || !proc.stdin || proc.stdin.destroyed) return;
+  if (proc.stdin.writableLength > 1024 * 1024) {
+    // Não descarta P-frames: reinicia o preview e espera o próximo IDR.
+    previewSynced = false;
+    stopPreviewDecoder();
+    return;
+  }
+  try { proc.stdin.write(frame); } catch (_) {}
+}
+
+function feedPreviewJpeg(chunk) {
+  if (!chunk || !chunk.length) return;
+  previewBuffer = previewBuffer.length ? Buffer.concat([previewBuffer, chunk]) : chunk;
+  const soi = Buffer.from([0xff, 0xd8]);
+  const eoi = Buffer.from([0xff, 0xd9]);
+  let guard = 0;
+  while (guard++ < 20) {
+    const start = previewBuffer.indexOf(soi);
+    if (start < 0) {
+      if (previewBuffer.length > 2) previewBuffer = previewBuffer.subarray(previewBuffer.length - 1);
+      break;
+    }
+    const end = previewBuffer.indexOf(eoi, start + 2);
+    if (end < 0) {
+      if (start > 0) previewBuffer = previewBuffer.subarray(start);
+      break;
+    }
+    const jpeg = previewBuffer.subarray(start, end + 2);
+    previewBuffer = previewBuffer.subarray(end + 2);
+    if (pendingVideo < 2) {
+      pendingVideo++;
+      broadcast('camcore:media', MEDIA_VIDEO, jpeg);
+    }
+  }
+  if (previewBuffer.length > 3 * 1024 * 1024) previewBuffer = Buffer.alloc(0);
+}
+
+function stopPreviewDecoder() {
+  const proc = previewFfmpeg;
+  previewFfmpeg = null;
+  previewSynced = false;
+  previewBuffer = Buffer.alloc(0);
+  if (proc) {
+    try { proc.stdin.end(); } catch (_) {}
+    try { proc.kill('SIGTERM'); } catch (_) {}
+  }
+}
+
 function restartVirtualCam() {
-  if (!ffmpeg) return;
-  try { ffmpeg.stdin.end(); } catch (_) {}
-  try { ffmpeg.kill('SIGTERM'); } catch (_) {}
-  ffmpeg = null;
+  const kind = ffmpegKind || (active && active.codec === 'mjpeg' ? 'mjpeg' : 'h264');
+  if (ffmpeg) {
+    try { ffmpeg.stdin.end(); } catch (_) {}
+    try { ffmpeg.kill('SIGTERM'); } catch (_) {}
+    ffmpeg = null;
+  }
+  ffmpegKind = null;
   virtualCam.running = false;
-  ffmpegRestartAt = Date.now() + 500;
+  virtualCam.synced = false;
+  virtualCam.targetWidth = 0;
+  virtualCam.targetHeight = 0;
+  ffmpegRestartAt = Date.now() + 400;
+  stopPreviewDecoder();
   broadcast('camcore:virtualcam', virtualCam);
+  // O próximo frame (ou este, se chamado antes de escrever) inicia no formato fixo.
+  if (kind) ensureVirtualCam(kind);
 }
 
 function stopVirtualCam() {
@@ -982,7 +1187,13 @@ function stopVirtualCam() {
     try { ffmpeg.kill('SIGTERM'); } catch (_) {}
     ffmpeg = null;
   }
+  ffmpegKind = null;
   virtualCam.running = false;
+  virtualCam.synced = false;
+  virtualCam.targetWidth = 0;
+  virtualCam.targetHeight = 0;
+  virtualCam.input = null;
+  stopPreviewDecoder();
   broadcast('camcore:virtualcam', virtualCam);
 }
 
@@ -1119,6 +1330,15 @@ function parseManualTarget(raw) {
 /* ------------------------------------------------------------------ */
 /* Janela                                                              */
 /* ------------------------------------------------------------------ */
+
+function maybeAdaptWindowToStreamAspect(ratio) {
+  const value = Number(ratio);
+  if (!value || !Number.isFinite(value) || value <= 0) return;
+  const nextOrientation = value >= 1 ? 'landscape' : 'portrait';
+  if (nextOrientation !== lastOrientation || Math.abs(value - currentStreamAspect) > 0.05) {
+    adaptWindowToStreamAspect(value);
+  }
+}
 
 function adaptWindowToStreamAspect(ratio) {
   if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isMaximized() || mainWindow.isFullScreen()) return;
@@ -1264,12 +1484,7 @@ function registerIpc() {
   });
 
   ipcMain.on('camcore:set-stream-aspect', (_event, ratio) => {
-    const value = Number(ratio);
-    if (!value || !Number.isFinite(value) || value <= 0) return;
-    const nextOrientation = value >= 1 ? 'landscape' : 'portrait';
-    if (nextOrientation !== lastOrientation || Math.abs(value - currentStreamAspect) > 0.08) {
-      adaptWindowToStreamAspect(value);
-    }
+    maybeAdaptWindowToStreamAspect(ratio);
   });
 
   ipcMain.on('camcore:shutdown-session', () => {

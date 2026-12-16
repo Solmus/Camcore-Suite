@@ -33,6 +33,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onStats: (callback) => subscribe('camcore:stats', callback),
   onVirtualCam: (callback) => subscribe('camcore:virtualcam', callback),
   onProducerStatus: (callback) => subscribe('camcore:producer-status', callback),
+  onStreamOrientation: (callback) => subscribe('camcore:stream-orientation', callback),
   onActive: (callback) => subscribe('camcore:active', callback),
   onAuto: (callback) => subscribe('camcore:auto', callback),
   onRemoteShutdown: (callback) => subscribe('camcore:remote-shutdown', callback),
