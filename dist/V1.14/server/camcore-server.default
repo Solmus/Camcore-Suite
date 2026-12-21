@@ -1,0 +1,11 @@
+# Camcore Server V1.14 - configuração do serviço (/etc/default/camcore-server)
+# Nome exibido na descoberta e no status do cliente:
+#CAMCORE_DEVICE_NAME=Meu-Servidor
+# Portas padrão:
+#CAMCORE_WS_PORT=8765
+#CAMCORE_DISCOVERY_PORT=8766
+# Fonte de vídeo: dispositivo V4L2 (ex.: /dev/video0) ou "test" para testsrc2.
+# Se não existir /dev/video0, o servidor usa testsrc2 automaticamente.
+#CAMCORE_VIDEO_DEVICE=/dev/video0
+# Áudio: silence (padrão), pulse, alsa ou lavfi:<fonte>
+#CAMCORE_AUDIO_INPUT=pulse

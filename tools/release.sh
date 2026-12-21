@@ -3,14 +3,14 @@
 # Camcore Suite - publica a release no GitHub (tag + assets).
 #
 # Uso:
-#   tools/release.sh              # publica a versao padrao (v1.12)
-#   tools/release.sh v1.12        # publica a versao indicada
+#   tools/release.sh              # publica a versao padrao (v1.14)
+#   tools/release.sh v1.14        # publica a versao indicada
 #   tools/release.sh --force      # permite mover tag/historico divergente
 #   tools/release.sh --help
 #
 # O que faz:
 #   1. Confere pre-requisitos (git, gh autenticado, remote origin)
-#   2. Valida os SHA256SUMS dos instaladores e do APK
+#   2. Valida os SHA256SUMS dos instaladores (cliente/servidor) e do APK
 #   3. Verifica a assinatura do APK (se o apksigner estiver disponivel)
 #   4. Garante que a tag existe e nao aponta para outro commit no remoto
 #   5. Envia a branch atual e a tag
@@ -23,7 +23,7 @@ set -Eeuo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
-VERSION="v1.12"
+VERSION="v1.14"
 FORCE=0
 
 log()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
@@ -45,11 +45,11 @@ for arg in "$@"; do
     esac
 done
 
-VER="${VERSION#v}"                       # ex.: 1.12
-FILE_PREFIX="camcore_client_V${VER}"     # ex.: camcore_client_V1.12
+VER="${VERSION#v}"                       # ex.: 1.14
+FILE_PREFIX="camcore_client_V${VER}"     # ex.: camcore_client_V1.14
 DIST_LINUX="dist/V${VER}"
-DIST_ANDROID="dist/android"
-DIST_ANDROID_CLIENT="dist/android-client"
+DIST_CLIENT="$DIST_LINUX/client"
+DIST_SERVER="$DIST_LINUX/server"
 
 # ---------------------------------------------------------------------------
 # Pre-requisitos
@@ -76,26 +76,25 @@ fi
 # ---------------------------------------------------------------------------
 # Arquivos e integridade
 # ---------------------------------------------------------------------------
-NOTES="$DIST_LINUX/INSTALACAO-V${VER}.md"
-if [ -f "$DIST_ANDROID/Camcore_server_V${VER}.apk" ]; then
-    APK_PATH="$DIST_ANDROID/Camcore_server_V${VER}.apk"
+NOTES="$DIST_CLIENT/INSTALACAO-V${VER}.md"
+APK_PATH="$DIST_SERVER/Camcore_server_V${VER}.apk"
+if [ -f "$DIST_CLIENT/${FILE_PREFIX}.AppImage" ]; then
+    APPIMAGE_PATH="$DIST_CLIENT/${FILE_PREFIX}.AppImage"
 else
-    APK_PATH="$DIST_ANDROID/Camcore-Suite-V${VER}.apk"
-fi
-APK_NAME="$(basename "$APK_PATH")"
-CLIENT_APK_PATH="$DIST_ANDROID_CLIENT/Camcore-Client-V${VER}.apk"
-if [ -f "$DIST_LINUX/${FILE_PREFIX}.AppImage" ]; then
-    APPIMAGE_PATH="$DIST_LINUX/${FILE_PREFIX}.AppImage"
-else
-    APPIMAGE_PATH="$DIST_LINUX/${FILE_PREFIX}.appimage"
+    APPIMAGE_PATH="$DIST_CLIENT/${FILE_PREFIX}.appimage"
 fi
 ASSETS=(
-    "$DIST_LINUX/${FILE_PREFIX}.deb"
-    "$DIST_LINUX/${FILE_PREFIX}.rpm"
+    "$DIST_CLIENT/${FILE_PREFIX}.deb"
+    "$DIST_CLIENT/${FILE_PREFIX}.rpm"
     "$APPIMAGE_PATH"
-    "$DIST_LINUX/${FILE_PREFIX}.sh"
+    "$DIST_CLIENT/${FILE_PREFIX}.sh"
+    "$DIST_CLIENT/${FILE_PREFIX}_src.tar.gz"
     "$APK_PATH"
-    "$CLIENT_APK_PATH"
+    "$DIST_SERVER/camcore_server_V${VER}.deb"
+    "$DIST_SERVER/camcore_server_V${VER}.rpm"
+    "$DIST_SERVER/camcore_server_V${VER}.sh"
+    "$DIST_SERVER/camcore_server_V${VER}"
+    "$DIST_SERVER/camcore_server_V${VER}_src.tar.gz"
 )
 
 [ -f "$NOTES" ] || die "Notas da release nao encontradas: $NOTES"
@@ -103,14 +102,11 @@ for f in "${ASSETS[@]}"; do
     [ -f "$f" ] || die "Asset ausente: $f"
 done
 
-log "Conferindo checksums dos instaladores..."
-( cd "$DIST_LINUX" && sha256sum -c SHA256SUMS )
+log "Conferindo checksums do cliente..."
+( cd "$DIST_CLIENT" && sha256sum -c SHA256SUMS )
 
-log "Conferindo checksum do APK..."
-( cd "$DIST_ANDROID" && sha256sum -c SHA256SUMS )
-
-log "Conferindo checksum do APK cliente..."
-( cd "$DIST_ANDROID_CLIENT" && sha256sum -c SHA256SUMS )
+log "Conferindo checksums do servidor..."
+( cd "$DIST_SERVER" && sha256sum -c SHA256SUMS )
 
 SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Android/Sdk}}"
 APKSIGNER="$(ls "$SDK"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1 || true)"
@@ -118,8 +114,6 @@ if [ -n "${APKSIGNER:-}" ]; then
     log "Verificando assinatura do APK..."
     "$APKSIGNER" verify "$APK_PATH" >/dev/null 2>&1 \
         || die "APK sem assinatura valida: $APK_PATH"
-    "$APKSIGNER" verify "$CLIENT_APK_PATH" >/dev/null 2>&1 \
-        || die "APK cliente sem assinatura valida: $CLIENT_APK_PATH"
 else
     warn "apksigner nao encontrado (SDK: $SDK); pulando verificacao de assinatura."
 fi

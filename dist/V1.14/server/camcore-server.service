@@ -1,0 +1,16 @@
+[Unit]
+Description=Camcore Server V1.14 (WebSocket + Discovery)
+After=network-online.target sound.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=-/etc/default/camcore-server
+ExecStart=/usr/bin/camcore-server
+Restart=on-failure
+RestartSec=2
+SupplementaryGroups=video audio
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

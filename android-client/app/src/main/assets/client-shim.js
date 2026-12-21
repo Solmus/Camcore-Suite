@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * Camcore Client V1.12 - Android
+ * Camcore Client V1.13 - Android
  *
  * Implementa a mesma API `window.electronAPI` usada pela interface do cliente
  * Linux (linux-client/ui/index.html). A descoberta UDP e o ciclo de vida do
@@ -13,8 +13,8 @@
   const bridge = window.AndroidCamcoreClientBridge;
   if (!bridge) return;
 
-  const APP_NAME = 'Camcore Client V1.12';
-  const APP_VERSION = '1.12.0';
+  const APP_NAME = 'Camcore Client V1.13';
+  const APP_VERSION = '1.13.0';
   const WS_PORT = 8765;
   const DISCOVERY_PORT = 8766;
   const PROTOCOL_VERSION = 2;
@@ -205,8 +205,8 @@
       const data = JSON.parse(raw);
       autoConnect = data.autoConnect !== false;
       if (data.lastTarget && data.lastTarget.ip) {
+        // Mantém apenas como fallback; não conta como dispositivo descoberto.
         lockedTarget = { ...data.lastTarget, transport: data.lastTarget.transport || 'wifi' };
-        devices.set(lockedTarget.id, { ...lockedTarget, lastSeen: Date.now() });
       }
     } catch (_) {}
   }
@@ -281,9 +281,18 @@
     }
     broadcastDevices();
 
-    if (!active && !connecting && !userDisconnected && autoConnect
-        && (!lockedTarget || Array.from(devices.values()).some((d) => sameTarget(lockedTarget, d)))) {
-      maybeAutoConnect();
+    if (!active && !userDisconnected && autoConnect) {
+      const manualIpLocked = lockedTarget && lockedTarget.transport === 'manual';
+      if (manualIpLocked) {
+        if (!connecting) maybeAutoConnect();
+      } else if (!connecting) {
+        maybeAutoConnect();
+      } else {
+        // Se a tentativa atual é um alvo salvo que não está mais na descoberta,
+        // deixa o servidor recém-descoberto assumir.
+        const staleAttempt = !Array.from(devices.values()).some((d) => sameTarget(connecting.target, d));
+        if (staleAttempt) maybeAutoConnect();
+      }
     }
   };
 
@@ -483,20 +492,37 @@
     reconnectTimer = setTimeout(() => {
       reconnectTimer = null;
       if (active || connecting || quitting || !autoConnect || userDisconnected) return;
-      if (lockedTarget) connectToDevice(lockedTarget, { manual: false });
-      else maybeAutoConnect();
+      maybeAutoConnect();
+      if (active || connecting) return;
+      // Fallback para o último destino salvo quando a descoberta não responde.
+      if (target && target.transport !== 'manual' && devices.size === 0) {
+        connectToDevice(target, { manual: false });
+      }
     }, delay);
   }
 
   function maybeAutoConnect() {
-    if (!autoConnect || userDisconnected || active || connecting) return;
-    if (lockedTarget) {
-      connectToDevice(lockedTarget, { manual: false });
-      return;
-    }
+    if (!autoConnect || userDisconnected || active) return;
     const list = Array.from(devices.values()).filter((d) => d.transport === 'wifi');
     list.sort((a, b) => (b.lastSeen || 0) - (a.lastSeen || 0));
-    if (list.length) connectToDevice(list[0]);
+    if (lockedTarget && lockedTarget.transport === 'manual') {
+      if (!connecting) connectToDevice(lockedTarget, { manual: false });
+      return;
+    }
+    if (connecting) {
+      // Não interrompe uma tentativa em andamento se o alvo ainda está disponível.
+      const stillAvailable = list.some((d) => sameTarget(connecting.target, d));
+      if (stillAvailable) return;
+    }
+    if (lockedTarget) {
+      const preferred = list.find((d) => sameTarget(lockedTarget, d));
+      if (preferred) {
+        connectToDevice(preferred, { manual: false });
+        return;
+      }
+    }
+    // Qualquer servidor Camcore disponível na rede Wi-Fi é pareado automaticamente.
+    if (list.length) connectToDevice(list[0], { manual: false });
   }
 
   function handleText(text) {
@@ -809,9 +835,16 @@
   emit('camcore:status', { ...status });
 
   // Tenta conectar imediatamente ao último alvo salvo (igual ao main.js).
+  // Assim que abre: pareia automaticamente com o servidor descoberto.
   setTimeout(() => {
-    if (!autoConnect) return;
-    if (lockedTarget) connectToDevice(lockedTarget, { manual: false });
-    else maybeAutoConnect();
-  }, 1200);
+    if (!autoConnect || userDisconnected || active || connecting) return;
+    maybeAutoConnect();
+  }, 800);
+  // Fallback para o último destino salvo se a descoberta UDP estiver bloqueada.
+  setTimeout(() => {
+    if (!autoConnect || userDisconnected || active || connecting) return;
+    if (!lockedTarget || lockedTarget.transport === 'manual') return;
+    if (devices.size > 0) return;
+    connectToDevice(lockedTarget, { manual: false });
+  }, 4500);
 })();

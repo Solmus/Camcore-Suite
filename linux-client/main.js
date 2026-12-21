@@ -11,7 +11,7 @@ const { spawn } = require('child_process');
 const WebSocket = require('ws');
 const pkg = require('./package.json');
 
-const APP_NAME = 'Camcore Client V1.12';
+const APP_NAME = 'Camcore Client V1.13';
 const WS_PORT = Number(process.env.CAMCORE_WS_PORT || 8765);
 const DISCOVERY_PORT = Number(process.env.CAMCORE_DISCOVERY_PORT || 8766);
 const VIRTUAL_DEVICE = process.env.CAMCORE_V4L2_DEVICE || '/dev/video10';
@@ -32,6 +32,7 @@ let reconnectAttempts = 0;
 let lockedTarget = null;
 let autoConnect = true;
 let userDisconnected = false;
+let manualSelection = false;
 let currentStreamAspect = 16 / 9;
 let lastOrientation = 'landscape';
 
@@ -196,6 +197,14 @@ function sameTarget(a, b) {
   return targetKey(a) === targetKey(b);
 }
 
+function hasUsbDevice() {
+  const now = Date.now();
+  for (const device of devices.values()) {
+    if (device.transport === 'usb' && now - (device.lastSeen || 0) < 15000) return true;
+  }
+  return false;
+}
+
 /* ------------------------------------------------------------------ */
 /* Persistência de configuração                                        */
 /* ------------------------------------------------------------------ */
@@ -210,8 +219,10 @@ function loadSettings() {
     const data = JSON.parse(raw);
     autoConnect = data.autoConnect !== false;
     if (data.lastTarget && data.lastTarget.ip) {
+      // Apenas guarda o último destino como fallback; não o trata como
+      // descoberto, para não atrasar/bloquear o pareamento com um novo
+      // celular disponível via USB ou Wi-Fi.
       lockedTarget = { ...data.lastTarget, transport: data.lastTarget.transport || 'wifi' };
-      touchDevice(lockedTarget);
     }
   } catch (_) {}
 }
@@ -274,9 +285,20 @@ function startDiscovery() {
     };
     touchDevice(device);
     broadcastDevices();
-    if (!active && !connecting && !userDisconnected && autoConnect
-        && (!lockedTarget || sameTarget(lockedTarget, device))) {
-      connectToDevice(device);
+    if (!active && !userDisconnected && autoConnect) {
+      const manualIpLocked = lockedTarget && lockedTarget.transport === 'manual';
+      if (manualIpLocked) {
+        if (!connecting && sameTarget(lockedTarget, device)) connectToDevice(device);
+      } else if (!manualSelection || (lockedTarget && sameTarget(lockedTarget, device))) {
+        // USB tem prioridade quando o cabo está conectado. Uma tentativa de
+        // conexão a um alvo salvo que não está mais sendo descoberto pode ser
+        // substituída pelo servidor que acabou de responder.
+        if (!hasUsbDevice()) {
+          const staleAttempt = connecting && !sameTarget(connecting.target, device) &&
+            !devices.has(connecting.target.id);
+          if (!connecting || staleAttempt) connectToDevice(device);
+        }
+      }
     }
   });
   udpSocket.bind(0, () => {
@@ -422,13 +444,20 @@ async function updateAdb() {
         version: null
       });
 
-      if (autoConnect && !active && !connecting && !userDisconnected) {
+      if (autoConnect && !userDisconnected) {
         // USB tem prioridade: cabo conectado deve assumir o streaming sozinho,
-        // exceto quando o usuário escolheu explicitamente um IP manual.
-        const manualLocked = lockedTarget && lockedTarget.transport === 'manual';
-        if (!manualLocked) {
+        // exceto quando o usuário escolheu explicitamente outro destino.
+        const manualIpLocked = lockedTarget && lockedTarget.transport === 'manual';
+        if (!manualIpLocked && !manualSelection) {
           launchAndroidApp(serial);
-          connectToDevice(device, { manual: false, usb: true });
+          const usbAlreadyActive = active && active.target.transport === 'usb' && active.target.serial === serial;
+          const usbConnecting = connecting && connecting.target.transport === 'usb' && connecting.target.serial === serial;
+          if (!usbAlreadyActive && !usbConnecting) {
+            // Substitui inclusive uma tentativa Wi-Fi ainda em andamento.
+            if (!active || active.target.transport !== 'usb') {
+              connectToDevice(device, { manual: false, usb: true });
+            }
+          }
         }
       }
     }
@@ -636,29 +665,41 @@ function scheduleReconnect(device) {
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
     if (active || connecting || quitting || !autoConnect || userDisconnected) return;
-    if (lockedTarget) {
-      connectToDevice(lockedTarget, { manual: false });
-    } else if (target.transport === 'usb') {
-      connectToDevice(target, { manual: false, usb: true });
-      if (target.serial) launchAndroidApp(target.serial);
-    } else {
-      maybeAutoConnect();
+    maybeAutoConnect();
+    if (active || connecting) return;
+    // Fallback: destino salvo ainda não descoberto (ex.: UDP bloqueado).
+    if (target && target.transport !== 'manual' && devices.size === 0) {
+      if (target.transport === 'usb') {
+        if (target.serial) launchAndroidApp(target.serial);
+        connectToDevice(target, { manual: false, usb: true });
+      } else {
+        connectToDevice(target, { manual: false });
+      }
     }
   }, delay);
 }
 
 function maybeAutoConnect() {
   if (!autoConnect || userDisconnected || active || connecting) return;
-  if (lockedTarget) {
-    connectToDevice(lockedTarget, { manual: false });
-    return;
-  }
   const list = Array.from(devices.values());
   const usb = list.find((d) => d.transport === 'usb');
   if (usb) {
     connectToDevice(usb, { usb: true });
     return;
   }
+  // IP manual tem prioridade sobre descoberta automática.
+  if (lockedTarget && lockedTarget.transport === 'manual') {
+    connectToDevice(lockedTarget, { manual: false });
+    return;
+  }
+  if (lockedTarget) {
+    const preferred = list.find((d) => d.transport === 'wifi' && sameTarget(lockedTarget, d));
+    if (preferred) {
+      connectToDevice(preferred);
+      return;
+    }
+  }
+  // Qualquer servidor Camcore disponível na rede Wi-Fi é identificado e pareado.
   const wifi = list
     .filter((d) => d.transport === 'wifi')
     .sort((a, b) => b.lastSeen - a.lastSeen)[0];
@@ -1437,6 +1478,7 @@ function registerIpc() {
     const resolved = resolveTarget(target);
     if (!resolved) return { ok: false, error: 'Endereço inválido' };
     userDisconnected = false;
+    manualSelection = true;
     await connectToDevice(resolved, { manual: true });
     return { ok: true, target: resolved };
   });
@@ -1445,12 +1487,14 @@ function registerIpc() {
     const target = parseManualTarget(raw);
     if (!target) return { ok: false, error: 'Informe um IPv4, IPv6 ou endereço ws:// válido.' };
     userDisconnected = false;
+    manualSelection = true;
     await connectToDevice(target, { manual: true });
     return { ok: true, target };
   });
 
   ipcMain.on('camcore:disconnect', () => {
     userDisconnected = true;
+    manualSelection = false;
     clearTimeout(reconnectTimer);
     reconnectTimer = null;
     lockedTarget = null;
@@ -1461,6 +1505,7 @@ function registerIpc() {
   ipcMain.on('camcore:set-auto', (_event, value) => {
     autoConnect = !!value;
     userDisconnected = false;
+    manualSelection = false;
     if (autoConnect) {
       lockedTarget = null;
       maybeAutoConnect();
@@ -1585,12 +1630,19 @@ if (!gotTheLock) {
     startAdbWatcher();
     startStats();
     createWindow();
-    // Tenta conectar imediatamente a um alvo salvo (se a conexão automática estiver ligada).
+    // Assim que o cliente abre: procura servidor via USB (ADB) e Wi-Fi (UDP)
+    // e pareia automaticamente com o primeiro disponível (USB tem prioridade).
     setTimeout(() => {
-      if (!autoConnect) return;
-      if (lockedTarget) connectToDevice(lockedTarget, { manual: false });
-      else maybeAutoConnect();
-    }, 1200);
+      if (!autoConnect || userDisconnected || active || connecting) return;
+      maybeAutoConnect();
+    }, 800);
+    // Fallback para o último destino salvo caso a descoberta UDP esteja bloqueada.
+    setTimeout(() => {
+      if (!autoConnect || userDisconnected || active || connecting) return;
+      if (!lockedTarget || lockedTarget.transport === 'manual') return;
+      if (hasUsbDevice() || devices.size > 0) return;
+      connectToDevice(lockedTarget, { manual: false });
+    }, 4500);
   });
 
   app.on('activate', () => {

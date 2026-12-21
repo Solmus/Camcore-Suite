@@ -4,13 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#090d16">
-<title>Camcore Suite V1.0</title>
+<title>Camcore Suite V1.0.9</title>
 <link rel="icon" type="image/svg+xml" href="logo.svg">
-<link rel="manifest" href="manifest.json">
 <style>
   :root {
     --bg: #05080f;
-    --surface: rgba(15, 23, 42, 0.86);
+    --surface: rgba(15, 23, 42, 0.88);
     --surface-solid: #0f172a;
     --border: rgba(56, 189, 248, 0.28);
     --accent: #38bdf8;
@@ -40,24 +39,15 @@
   }
 
   #cam-video {
-    position: absolute;
-    left: -10px; top: -10px;
-    width: 2px; height: 2px;
-    opacity: 0;
-    pointer-events: none;
-    object-fit: cover;
+    position: absolute; left: -10px; top: -10px;
+    width: 2px; height: 2px; opacity: 0; pointer-events: none;
   }
 
   #capture-canvas, #remote-canvas {
     width: 100%; height: 100%;
-    object-fit: cover;
-    display: none;
-    background: #000;
-    transition: object-fit 0.2s;
+    object-fit: cover; display: none; background: #000;
   }
-
   #capture-canvas.fit-contain, #remote-canvas.fit-contain { object-fit: contain; }
-
   body.platform-android #capture-canvas,
   body.platform-browser #capture-canvas { display: block; }
   body.platform-linux #remote-canvas { display: block; }
@@ -68,11 +58,10 @@
     gap: 12px; padding: 24px; text-align: center;
     background: radial-gradient(circle at 50% 35%, #0d1b2e 0%, #05080f 70%);
     z-index: 4;
-    transition: opacity 0.3s;
   }
   #no-signal.hidden { display: none; }
-  #no-signal img { width: 76px; height: 76px; border-radius: 18px; opacity: 0.9; box-shadow: 0 12px 38px rgba(56,189,248,0.22); }
-  #no-signal h2 { font-size: 17px; font-weight: 700; letter-spacing: 0.2px; }
+  #no-signal img { width: 76px; height: 76px; border-radius: 18px; box-shadow: 0 12px 38px rgba(56,189,248,0.22); }
+  #no-signal h2 { font-size: 17px; font-weight: 700; }
   #no-signal p { font-size: 12px; color: var(--muted); max-width: 440px; line-height: 1.55; }
   #no-signal .hint-chip {
     margin-top: 4px; font-size: 11px; color: var(--accent);
@@ -83,10 +72,9 @@
   #paused-overlay {
     position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
     display: none; align-items: center; gap: 8px;
-    background: rgba(5, 8, 15, 0.82); border: 1px solid var(--border);
+    background: rgba(5, 8, 15, 0.85); border: 1px solid var(--border);
     color: var(--accent); font-size: 12px; font-weight: 600;
     padding: 10px 16px; border-radius: 999px; z-index: 6;
-    backdrop-filter: blur(10px);
   }
   #paused-overlay.show { display: flex; }
 
@@ -102,313 +90,255 @@
 
   .top-bar {
     display: flex; align-items: center; justify-content: space-between;
-    pointer-events: auto;
-    gap: 8px;
+    pointer-events: auto; gap: 8px;
   }
 
   .brand-pill {
     display: flex; align-items: center; gap: 8px;
-    background: var(--surface);
-    backdrop-filter: blur(12px);
+    background: var(--surface); backdrop-filter: blur(12px);
     border: 1px solid var(--border);
-    padding: 7px 14px;
-    border-radius: 999px;
-    font-size: 12px; font-weight: 600;
-    min-width: 0;
+    padding: 7px 14px; border-radius: 999px;
+    font-size: 12px; font-weight: 600; min-width: 0;
   }
-  .brand-pill img { width: 20px; height: 20px; border-radius: 5px; display: block; flex-shrink: 0; }
+  .brand-pill img { width: 20px; height: 20px; border-radius: 5px; flex-shrink: 0; }
   .brand-pill #status-text { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 44vw; }
 
-  .status-dot {
-    width: 8px; height: 8px; border-radius: 50%;
-    background: var(--muted); flex-shrink: 0;
-    box-shadow: 0 0 8px currentColor;
-  }
-  .status-dot.connected { background: var(--success); color: var(--success); }
-  .status-dot.searching { background: var(--accent); color: var(--accent); animation: pulse 1.4s infinite; }
-  .status-dot.error { background: var(--danger); color: var(--danger); }
-
+  .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
+  .status-dot.connected { background: var(--success); box-shadow: 0 0 8px var(--success); }
+  .status-dot.searching { background: var(--accent); animation: pulse 1.4s infinite; }
+  .status-dot.error { background: var(--danger); }
   @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
 
   .top-actions { display: flex; gap: 8px; align-items: center; }
 
   .btn-top {
     pointer-events: auto;
-    background: var(--surface);
-    backdrop-filter: blur(12px);
-    border: 1px solid var(--border);
-    color: var(--text);
-    height: 40px; min-width: 40px;
-    padding: 0 12px;
+    background: var(--surface); backdrop-filter: blur(12px);
+    border: 1px solid var(--border); color: var(--text);
+    height: 42px; width: 42px; padding: 0;
     border-radius: 12px;
-    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-    font-size: 12px; font-weight: 500;
-    cursor: pointer;
-    transition: all 0.18s ease;
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; transition: all 0.18s ease;
   }
   .btn-top:hover { border-color: var(--accent); background: var(--accent-soft); }
-  .btn-top svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.9; }
+  .btn-top svg { width: 19px; height: 19px; stroke: currentColor; fill: none; stroke-width: 2; }
 
   .bottom-dock {
-    position: fixed;
-    left: 0; right: 0; bottom: 0;
-    width: 100%;
-    max-height: 27vh;
+    position: fixed; left: 0; right: 0; bottom: 0; width: 100%;
     pointer-events: auto;
-    background: var(--surface);
-    backdrop-filter: blur(18px);
+    background: var(--surface); backdrop-filter: blur(18px);
     border-top: 1px solid var(--border);
     border-radius: 16px 16px 0 0;
-    padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px)) 10px;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 6px;
+    padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px)) 8px;
+    display: flex; flex-direction: row; flex-wrap: nowrap;
+    justify-content: center; align-items: center; gap: 6px;
     z-index: 15;
   }
 
-  .dock-row { display: flex; align-items: stretch; justify-content: space-between; gap: 6px; width: 100%; }
+  .bottom-dock.portrait-dock {
+    display: grid;
+    grid-template-columns: repeat(30, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  /* Linha 1 no modo vertical: 6 itens (5 colunas cada = 30 colunas) */
+  .bottom-dock.portrait-dock > :nth-child(1),
+  .bottom-dock.portrait-dock > :nth-child(2),
+  .bottom-dock.portrait-dock > :nth-child(3),
+  .bottom-dock.portrait-dock > :nth-child(4),
+  .bottom-dock.portrait-dock > :nth-child(5),
+  .bottom-dock.portrait-dock > :nth-child(6) {
+    grid-column: span 5;
+  }
+
+  /* Linha 2 no modo vertical: 5 itens (6 colunas cada = 30 colunas)
+     Ordem garantida: [7] Auto Rotação (1º à esquerda), [8] Espelhar H, [9] Espelhar V, [10] Proporção, [11] Fechar */
+  .bottom-dock.portrait-dock > :nth-child(7),
+  .bottom-dock.portrait-dock > :nth-child(8),
+  .bottom-dock.portrait-dock > :nth-child(9),
+  .bottom-dock.portrait-dock > :nth-child(10),
+  .bottom-dock.portrait-dock > :nth-child(11) {
+    grid-column: span 6;
+  }
 
   .btn-dock {
-    flex: 1 1 0; min-width: 0;
+    flex: 1 1 0; min-width: 0; width: 100%;
     pointer-events: auto;
-    background: rgba(15, 23, 42, 0.88);
-    border: 1px solid var(--border);
-    color: var(--text);
-    height: clamp(44px, 8.8vh, 58px);
-    padding: 0 8px;
+    background: rgba(15, 23, 42, 0.9);
+    border: 1px solid var(--border); color: var(--text);
+    height: 46px; padding: 0;
     border-radius: 12px;
-    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-    font-size: 12px; font-weight: 600;
-    cursor: pointer;
-    overflow: hidden; white-space: nowrap;
-    transition: all 0.16s ease;
+    display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; transition: all 0.16s ease;
   }
   .btn-dock:hover { border-color: var(--accent); background: var(--accent-soft); }
   .btn-dock.active { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
-  .btn-dock.danger { border-color: rgba(244, 63, 94, 0.45); color: #fda4af; }
-  .btn-dock.danger:hover { background: rgba(244, 63, 94, 0.22); border-color: var(--danger); }
-  .btn-dock:disabled { opacity: 0.42; cursor: not-allowed; }
-  .btn-dock svg { width: 19px; height: 19px; stroke: currentColor; fill: none; stroke-width: 1.95; flex-shrink: 0; }
-  .btn-dock .btn-label { overflow: hidden; text-overflow: ellipsis; }
+  .btn-dock.danger { border-color: rgba(244, 63, 94, 0.6); color: #fda4af; background: rgba(244, 63, 94, 0.14); }
+  .btn-dock.danger:hover { background: rgba(244, 63, 94, 0.28); border-color: var(--danger); }
+  .btn-dock svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 2; }
 
   .select-wrap {
-    flex: 1 1 0; min-width: 0;
-    position: relative;
-    display: inline-flex; align-items: center;
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    height: clamp(44px, 8.8vh, 58px);
-    padding: 0 8px; gap: 5px;
-    color: #ffffff;
-    transition: border-color 0.16s ease;
+    flex: 1.25 1 0; min-width: 0; width: 100%;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: var(--bg); border: 1px solid var(--border);
+    border-radius: 12px; height: 46px; padding: 0 2px;
   }
-  .select-wrap:hover { border-color: var(--accent); }
-  .select-wrap svg { width: 18px; height: 18px; stroke: var(--accent); fill: none; stroke-width: 1.95; flex-shrink: 0; pointer-events: none; }
-
   select.dock-select {
     width: 100%; height: 100%;
-    background: var(--bg); color: #ffffff;
-    border: none; font-size: 13px; font-weight: 700;
+    background: transparent; color: #ffffff;
+    border: none; font-size: 12px; font-weight: 700;
     outline: none; cursor: pointer;
     text-align: center; text-align-last: center;
   }
-  select.dock-select option { background: #05080f; color: #ffffff; font-weight: 600; }
+  select.dock-select option { background: #05080f; color: #ffffff; }
 
-  body.hud-icons-only .btn-label { display: none; }
-  body.hud-icons-only .btn-disconnect-dock { display: none !important; }
-  body.hud-icons-only .bottom-dock {
-    flex-direction: row; flex-wrap: nowrap; gap: 5px;
-    padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px)) 8px;
+  #blackout-screen {
+    position: fixed; inset: 0;
+    background: #000000;
+    z-index: 9998;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
   }
-  body.hud-icons-only .dock-row { display: contents; }
-  body.hud-icons-only .btn-dock,
-  body.hud-icons-only .select-wrap { flex: 1 1 0; min-width: 0; padding: 0 4px; gap: 2px; }
-  body.hud-icons-only .select-wrap svg { display: none; }
-  body.hud-icons-only select.dock-select { font-size: 11px; }
-
-  @media (max-width: 520px) {
-    body.hud-icons-only .bottom-dock { flex-direction: column; }
-    body.hud-icons-only .dock-row { display: flex; }
-    body.hud-icons-only .select-wrap svg { display: inline-block; }
+  #blackout-screen.active { display: flex; }
+  #blackout-screen span {
+    color: rgba(255,255,255,0.14);
+    font-size: 11px;
+    letter-spacing: 0.4px;
+    pointer-events: none;
   }
 
-  body.hud-text-only .btn-dock svg,
-  body.hud-text-only .select-wrap svg { display: none; }
+  /* Modais (Encerrar, Sobre, Leia-me) */
+  .modal-backdrop {
+    position: fixed; inset: 0;
+    background: rgba(2, 6, 23, 0.84);
+    backdrop-filter: blur(8px);
+    z-index: 9999;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal-card {
+    width: min(440px, 94vw);
+    max-height: 82vh;
+    background: #0f172a;
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 22px 20px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.88);
+    display: flex; flex-direction: column; gap: 14px;
+    overflow-y: auto;
+  }
+  .modal-card.center { text-align: center; width: min(360px, 92vw); }
+  .modal-card h3 { font-size: 16px; font-weight: 700; color: var(--text); }
+  .modal-card p, .modal-card li { font-size: 12.5px; color: var(--muted); line-height: 1.55; }
+  .modal-card ul { padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+  .modal-card code {
+    background: #05080f; color: var(--accent); padding: 2px 6px;
+    border-radius: 5px; font-size: 11.5px;
+  }
+  .modal-actions { display: flex; gap: 10px; margin-top: 4px; }
+  .modal-actions button {
+    flex: 1; height: 42px; border-radius: 12px;
+    font-size: 13px; font-weight: 700; cursor: pointer; border: 1px solid var(--border);
+  }
+  .btn-exit-yes { background: var(--danger); color: #fff; border-color: var(--danger) !important; }
+  .btn-exit-cancel { background: rgba(30, 41, 59, 0.85); color: var(--text); }
+  .btn-modal-primary { background: var(--accent); color: #05080f; border-color: var(--accent) !important; }
+
+  .about-header {
+    display: flex; align-items: center; gap: 12px;
+    padding-bottom: 10px; border-bottom: 1px solid rgba(56, 189, 248, 0.16);
+  }
+  .about-header img { width: 46px; height: 46px; border-radius: 12px; }
+  .about-meta { display: flex; flex-direction: column; gap: 2px; }
+  .about-meta strong { font-size: 15px; color: var(--text); }
+  .about-meta span { font-size: 11.5px; color: var(--accent); }
 
   .floating-panel {
     position: fixed; top: 62px; right: 12px;
-    width: min(360px, 94vw);
-    max-height: calc(100vh - 84px);
-    overflow-y: auto;
-    background: rgba(9, 13, 22, 0.97);
-    backdrop-filter: blur(20px);
-    border: 1px solid var(--border);
-    border-radius: 16px;
-    padding: 14px;
-    z-index: 30;
-    display: none;
-    flex-direction: column; gap: 10px;
+    width: min(350px, 94vw); max-height: calc(100vh - 84px); overflow-y: auto;
+    background: rgba(9, 13, 22, 0.97); backdrop-filter: blur(20px);
+    border: 1px solid var(--border); border-radius: 16px;
+    padding: 14px; z-index: 30; display: none; flex-direction: column; gap: 10px;
     pointer-events: auto;
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.7);
   }
   .floating-panel.open { display: flex; }
-
   .panel-header {
     font-size: 13px; color: var(--accent); font-weight: 600;
     display: flex; justify-content: space-between; align-items: center;
-    border-bottom: 1px solid rgba(56, 189, 248, 0.15);
-    padding-bottom: 8px;
+    border-bottom: 1px solid rgba(56, 189, 248, 0.15); padding-bottom: 8px;
   }
-
-  .panel-subtitle {
-    font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.7px;
-    color: var(--muted); font-weight: 700; margin-top: 2px;
-  }
-
   .device-list { display: flex; flex-direction: column; gap: 7px; }
-
   .device-item {
-    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    display: flex; justify-content: space-between; align-items: center;
     padding: 10px 12px; border-radius: 10px; width: 100%;
     background: rgba(30, 41, 59, 0.55); border: 1px solid rgba(56, 189, 248, 0.15);
-    color: var(--text); font-size: 12px; cursor: pointer; text-align: left;
-    transition: border-color 0.15s, background 0.15s;
+    color: var(--text); font-size: 12px; cursor: pointer;
   }
-  .device-item:hover { border-color: var(--accent); background: rgba(30, 41, 59, 0.9); }
-  .device-item .dev-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-  .device-item .dev-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .device-item .dev-addr { font-size: 10px; color: var(--muted); }
-  .device-item .dev-side { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex-shrink: 0; }
-
-  .badge {
-    font-size: 10px; padding: 3px 7px; border-radius: 6px;
-    background: var(--accent-soft); color: var(--accent); font-weight: 700;
-    white-space: nowrap;
-  }
-  .badge.usb { background: rgba(16, 185, 129, 0.16); color: #34d399; }
-  .badge.wifi { background: rgba(56, 189, 248, 0.16); color: #38bdf8; }
-  .badge.manual { background: rgba(245, 158, 11, 0.16); color: #fbbf24; }
-  .badge.error { background: rgba(244, 63, 94, 0.16); color: #fb7185; }
-
-  .empty {
-    text-align: center; color: var(--muted); font-size: 11px;
-    padding: 16px 8px; line-height: 1.5;
-    border: 1px dashed rgba(148, 163, 184, 0.25); border-radius: 10px;
-  }
-
-  .ip-box {
-    display: flex; flex-direction: column; gap: 6px;
-    padding: 10px; border-radius: 10px;
-    background: rgba(15, 23, 42, 0.8);
-    border: 1px solid var(--border);
-  }
-  .ip-box label { font-size: 11px; color: var(--muted); font-weight: 500; line-height: 1.4; }
   .ip-input-row { display: flex; gap: 6px; }
   .ip-input {
-    flex: 1; min-width: 0;
-    background: #05080f;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 8px 10px;
-    color: var(--text); font-size: 12px;
-    outline: none;
+    flex: 1; background: #05080f; border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 10px; color: var(--text); font-size: 12px;
   }
-  .ip-input:focus { border-color: var(--accent); }
-  .btn-mini-connect {
-    background: var(--accent); color: #05080f;
-    border: none; border-radius: 8px;
-    padding: 0 12px; font-size: 12px; font-weight: 700;
-    cursor: pointer; white-space: nowrap;
+  .btn-icon-action {
+    background: var(--accent); color: #05080f; border: none; border-radius: 8px;
+    width: 38px; height: 36px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
   }
-  .btn-mini-connect:disabled { opacity: 0.5; cursor: wait; }
-
-  .btn-wide {
-    width: 100%; border: 1px solid var(--border); border-radius: 10px;
+  .btn-icon-wide {
+    width: 100%; height: 38px; border: 1px solid var(--border); border-radius: 10px;
     background: rgba(30, 41, 59, 0.55); color: var(--text);
-    padding: 9px 12px; font-size: 12px; font-weight: 600; cursor: pointer;
-    transition: all 0.15s;
+    display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
   }
-  .btn-wide:hover { border-color: var(--accent); background: var(--accent-soft); }
-  .btn-wide.primary { background: var(--accent); color: #05080f; border-color: var(--accent); }
+  .btn-icon-wide:hover { border-color: var(--accent); background: var(--accent-soft); }
+  .btn-icon-wide svg, .btn-icon-action svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 2; }
 
-  .auto-box {
-    display: flex; flex-direction: column; gap: 6px;
-    padding: 10px 12px; border-radius: 10px;
-    background: rgba(15, 23, 42, 0.8); border: 1px solid var(--border);
+  .gear-link-item {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 11px 12px; border-radius: 10px;
+    background: rgba(30, 41, 59, 0.55);
+    border: 1px solid rgba(56, 189, 248, 0.16);
+    color: var(--text); font-size: 13px; font-weight: 600;
+    cursor: pointer; transition: all 0.15s ease;
   }
-  .auto-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; font-weight: 600; }
-  .switch { position: relative; display: inline-block; width: 40px; height: 22px; flex-shrink: 0; }
+  .gear-link-item:hover { border-color: var(--accent); background: var(--accent-soft); }
+  .gear-badge {
+    font-size: 10.5px; padding: 3px 8px; border-radius: 6px;
+    background: var(--accent-soft); color: var(--accent); font-weight: 700;
+  }
+
+  .auto-row { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 600; }
+  .switch { position: relative; display: inline-block; width: 40px; height: 22px; }
   .switch input { opacity: 0; width: 0; height: 0; }
   .switch .slider {
-    position: absolute; cursor: pointer; inset: 0;
-    background-color: #1e293b; transition: 0.2s; border-radius: 999px;
-    border: 1px solid rgba(148, 163, 184, 0.35);
+    position: absolute; cursor: pointer; inset: 0; background-color: #1e293b;
+    transition: 0.2s; border-radius: 999px; border: 1px solid rgba(148, 163, 184, 0.35);
   }
   .switch .slider:before {
-    position: absolute; content: ""; height: 16px; width: 16px;
-    left: 2px; bottom: 2px; background-color: #94a3b8;
-    transition: 0.2s; border-radius: 50%;
+    position: absolute; content: ""; height: 16px; width: 16px; left: 2px; bottom: 2px;
+    background-color: #94a3b8; transition: 0.2s; border-radius: 50%;
   }
   .switch input:checked + .slider { background-color: rgba(56, 189, 248, 0.3); border-color: var(--accent); }
   .switch input:checked + .slider:before { transform: translateX(18px); background-color: var(--accent); }
 
-  .hint { font-size: 10.5px; color: var(--muted); line-height: 1.5; }
-  .hint.accent { color: var(--accent); }
-  .hint.error { color: #fb7185; }
-
-  .info-card {
-    display: flex; flex-direction: column; gap: 5px;
-    padding: 12px; border-radius: 10px;
-    background: rgba(15, 23, 42, 0.85); border: 1px solid var(--border);
+  .info-card, .gear-box {
+    display: flex; flex-direction: column; gap: 6px; padding: 10px 12px;
+    border-radius: 10px; background: rgba(15, 23, 42, 0.85); border: 1px solid var(--border);
   }
-  .info-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.7px; color: var(--muted); font-weight: 700; }
-  .ip-big { font-size: 19px; font-weight: 800; color: var(--accent); letter-spacing: 0.3px; word-break: break-all; }
-  .info-line { font-size: 11px; color: var(--muted); line-height: 1.5; }
-
-  .hud-style-box {
-    display: flex; flex-direction: column; gap: 7px;
-    padding: 10px 12px; border-radius: 10px;
-    background: rgba(15, 23, 42, 0.85); border: 1px solid var(--border);
-  }
-  .hud-style-title { font-size: 12px; font-weight: 600; color: var(--text); display: flex; justify-content: space-between; align-items: center; }
-  .hud-mode-group { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
-  .hud-mode-btn {
-    background: #05080f; border: 1px solid var(--border); color: var(--muted);
-    border-radius: 8px; padding: 7px 4px; font-size: 10.5px; font-weight: 600;
-    cursor: pointer; text-align: center; line-height: 1.2; transition: all 0.15s;
-  }
-  .hud-mode-btn:hover { border-color: var(--accent); color: var(--text); }
-  .hud-mode-btn.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
-
-  .gear-box {
-    display: flex; flex-direction: column; gap: 7px;
-    padding: 10px 12px; border-radius: 10px;
-    background: rgba(15, 23, 42, 0.85); border: 1px solid var(--border);
-  }
-  .gear-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 600; }
-  .gear-row span.value { color: var(--accent); font-size: 11px; font-weight: 700; }
-  input[type="range"] { width: 100%; accent-color: var(--accent); height: 18px; cursor: pointer; }
-
-  .gear-item {
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 11px 12px; border-radius: 10px;
-    background: rgba(30, 41, 59, 0.5);
-    border: 1px solid transparent;
-    color: var(--text); font-size: 13px; font-weight: 500;
-    cursor: pointer; text-decoration: none;
-  }
-  .gear-item:hover { border-color: var(--accent); background: var(--accent-soft); }
-  .gear-item.close-app { color: #fda4af; border-color: rgba(244, 63, 94, 0.3); }
-  .gear-item.close-app:hover { background: rgba(244, 63, 94, 0.2); border-color: var(--danger); }
+  .ip-big { font-size: 18px; font-weight: 800; color: var(--accent); }
+  .info-line, .hint { font-size: 11px; color: var(--muted); line-height: 1.45; }
+  .gear-row { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; }
+  input[type="range"] { width: 100%; accent-color: var(--accent); }
 
   #toast {
     position: fixed; top: 64px; left: 50%; transform: translateX(-50%);
     background: rgba(9, 13, 22, 0.94); border: 1px solid var(--border);
     color: var(--accent); font-size: 12px; padding: 8px 16px; border-radius: 999px;
     opacity: 0; pointer-events: none; transition: opacity 0.25s; z-index: 40;
-    max-width: 90vw; text-align: center;
   }
   #toast.show { opacity: 1; }
 
@@ -421,253 +351,272 @@
   body.platform-browser #android-only { display: none !important; }
 </style>
 </head>
-<body class="hud-icons-text">
+<body>
 
-  <div id="stage" title="Toque na tela para mostrar/ocultar a HUD">
+  <div id="stage" title="Toque na tela para mostrar/ocultar HUD">
     <video id="cam-video" autoplay playsinline muted></video>
     <canvas id="capture-canvas"></canvas>
     <canvas id="remote-canvas"></canvas>
     <div id="no-signal">
       <img src="logo.svg" alt="Camcore">
-      <h2 id="no-signal-title">Procurando o celular...</h2>
-      <p id="no-signal-text">Conecte via USB, Wi-Fi (mesma rede) ou informe o IP do Android. A descoberta é automática.</p>
+      <h2 id="no-signal-title">Procurando dispositivo...</h2>
+      <p id="no-signal-text">Conecte via USB, Wi-Fi ou informe o IP do Android.</p>
       <span class="hint-chip" id="no-signal-chip">Aguardando dispositivo</span>
     </div>
-    <div id="paused-overlay">Vídeo pausado no celular</div>
+    <div id="paused-overlay">Vídeo pausado</div>
+  </div>
+
+  <!-- Tela apagada para poupar bateria no smartphone -->
+  <div id="blackout-screen" onclick="disableBlackoutScreen()">
+    <span>Toque na tela para acender</span>
+  </div>
+
+  <!-- Modal 1: Diálogo de Encerramento -->
+  <div id="exit-modal-backdrop" class="modal-backdrop" onclick="event.stopPropagation()">
+    <div class="modal-card center">
+      <h3>Deseja cancelar transmissão?</h3>
+      <div class="modal-actions">
+        <button class="btn-exit-yes" onclick="confirmFullShutdown()">Sim</button>
+        <button class="btn-exit-cancel" onclick="closeModal('exit-modal-backdrop')">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 2: Sobre -->
+  <div id="about-modal-backdrop" class="modal-backdrop" onclick="closeModal('about-modal-backdrop')">
+    <div class="modal-card" onclick="event.stopPropagation()">
+      <div class="about-header">
+        <img src="logo.svg" alt="Camcore Logo">
+        <div class="about-meta">
+          <strong>Camcore Suite</strong>
+          <span>Versão 1.0.9 • Linux Client &amp; Android Server</span>
+        </div>
+      </div>
+      <p>Solução de transmissão de câmera e áudio em baixa latência do smartphone Android para o desktop Linux via cabo USB (ADB) ou rede Wi-Fi local.</p>
+      <ul>
+        <li><strong>Dispositivo Virtual Linux:</strong> Integração nativa com <code>v4l2loopback</code> (<code>/dev/video10</code>) para uso imediato no OBS Studio, Google Meet, Discord e navegadores.</li>
+        <li><strong>Economia de Energia:</strong> Modo tela preta com brilho mínimo de hardware no Android durante transmissões longas.</li>
+        <li><strong>Repositório Oficial:</strong> <code>github.com/Solmus/Camcore-Suite</code></li>
+      </ul>
+      <div class="modal-actions">
+        <button class="btn-modal-primary" onclick="closeModal('about-modal-backdrop')">Fechar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 3: Leia-me / README -->
+  <div id="readme-modal-backdrop" class="modal-backdrop" onclick="closeModal('readme-modal-backdrop')">
+    <div class="modal-card" onclick="event.stopPropagation()">
+      <h3>Leia-me • Guia Rápido Camcore</h3>
+      <ul>
+        <li><strong>1. Conexão USB:</strong> Ative a <em>Depuração USB</em> no Android e conecte o cabo ao PC. O Camcore Client encaminha a porta <code>8765</code> automaticamente ao abrir.</li>
+        <li><strong>2. Conexão Wi-Fi:</strong> Mantenha o PC e o Android na mesma rede Wi-Fi e informe o IP exibido no painel de conexão.</li>
+        <li><strong>3. Câmera Virtual no OBS:</strong> Abra as configurações (engrenagem), clique no ícone de câmera virtual para carregar <code>/dev/video10</code> e selecione <strong>Camcore Camera</strong> no OBS.</li>
+        <li><strong>4. Controles na Barra Inferior:</strong> Alterne resolução (480p a 4K), FPS (30/60), câmera frontal/traseira, vídeo, microfone, <strong>Foco Automático (AF)</strong>, rotação automática, espelhamento e ajuste de proporção.</li>
+        <li><strong>5. Ocultar HUD &amp; Poupar Bateria:</strong> Toque em qualquer ponto do vídeo para ocultar os botões. No Android, use o ícone de lua no topo para apagar a tela mantendo a transmissão ativa.</li>
+      </ul>
+      <div class="modal-actions">
+        <button class="btn-exit-cancel" onclick="openExternalReadme()">Abrir README.md</button>
+        <button class="btn-modal-primary" onclick="closeModal('readme-modal-backdrop')">Fechar</button>
+      </div>
+    </div>
   </div>
 
   <!-- Painel de Conexão -->
   <div id="connect-panel" class="floating-panel" onclick="event.stopPropagation()">
     <div class="panel-header">
-      <span>Conexão Camcore</span>
+      <span>Conexão</span>
       <span id="connect-mode" style="font-size:11px; color:var(--muted)">Automático</span>
     </div>
 
-    <!-- Linux: cliente -->
     <div id="linux-connect">
-      <div class="auto-box" style="margin-bottom:9px">
+      <div class="gear-box" style="margin-bottom:8px">
         <div class="auto-row">
-          <span>Conectar automaticamente</span>
+          <span>Conexão automática ao abrir</span>
           <label class="switch">
             <input id="auto-connect" type="checkbox" checked onchange="setAutoConnect(this.checked)">
             <span class="slider"></span>
           </label>
         </div>
-        <div class="hint" id="auto-hint">USB tem prioridade; depois Wi-Fi e IP salvo.</div>
       </div>
 
-      <div class="panel-subtitle">Dispositivos encontrados</div>
-      <div id="device-list" class="device-list">
-        <div class="empty">Procurando celulares na rede...</div>
-      </div>
+      <div id="device-list" class="device-list"></div>
 
-      <button class="btn-wide" onclick="refreshDevices()">Procurar novamente</button>
+      <button class="btn-icon-wide" onclick="refreshDevices()" title="Procurar novamente">
+        <svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+      </button>
 
-      <div class="ip-box">
-        <label for="custom-ip">Conexão direta por IPv4 ou IPv6 (ex.: 192.168.0.25 ou [2804::1])</label>
+      <div class="gear-box">
         <div class="ip-input-row">
-          <input id="custom-ip" class="ip-input" type="text" placeholder="192.168.0.25:8765" value="">
-          <button class="btn-mini-connect" id="btn-custom-connect" onclick="connectCustomIP()">Conectar</button>
+          <input id="custom-ip" class="ip-input" type="text" placeholder="192.168.0.25:8765">
+          <button class="btn-icon-action" id="btn-custom-connect" onclick="connectCustomIP()" title="Conectar IP">
+            <svg viewBox="0 0 24 24"><polyline points="5 12 19 12"/><polyline points="12 5 19 12 12 19"/></svg>
+          </button>
         </div>
-        <div class="hint" id="manual-hint">A porta padrão é 8765.</div>
       </div>
 
-      <button class="btn-wide" onclick="disconnectCurrent()">Desconectar</button>
-      <div class="info-line" id="local-info">Verificando endereços deste PC...</div>
+      <button class="btn-icon-wide" onclick="disconnectCurrent()" title="Desconectar">
+        <svg viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+      <div class="info-line" id="local-info">Verificando rede...</div>
     </div>
 
-    <!-- Android: servidor -->
     <div id="android-connect">
       <div class="info-card">
-        <div class="info-label">Servidor Android ativo</div>
         <div class="ip-big" id="android-ip">0.0.0.0:8765</div>
-        <div class="info-line" id="android-status">Aguardando o aplicativo Linux conectar...</div>
-        <div class="info-line" id="android-clients">0 clientes conectados</div>
-        <div class="info-line" id="android-device"></div>
+        <div class="info-line" id="android-status">Aguardando Linux...</div>
+        <div class="info-line" id="android-clients">0 conectados</div>
       </div>
-      <div class="hint">
-        <strong>Wi-Fi:</strong> mantenha o celular e o PC na mesma rede.<br>
-        <strong>USB:</strong> ative a Depuração USB ou o roteamento USB (tethering).<br>
-        <strong>IP:</strong> informe o endereço acima no aplicativo Linux.
-      </div>
-      <button class="btn-wide" onclick="requestAndroidPermissions()">Solicitar permissões</button>
-      <button class="btn-wide" onclick="restartAndroidServers()">Reiniciar servidor</button>
+      <button class="btn-icon-wide" onclick="restartAndroidServers()" title="Reiniciar Servidor">
+        <svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+      </button>
     </div>
   </div>
 
-  <!-- Painel Engrenagem -->
+  <!-- Painel Engrenagem (Configurações com Contribuir, Reportar, Sobre, Leia-me) -->
   <div id="gear-panel" class="floating-panel" onclick="event.stopPropagation()">
     <div class="panel-header">
-      <span>Opções • Camcore V1.0.6</span>
-      <span style="font-size:11px; color:var(--muted)">Configurações</span>
-    </div>
-
-    <div class="hud-style-box">
-      <div class="hud-style-title">
-        <span>Interface</span>
-        <span class="badge" id="hud-mode-badge">Ícones e Título</span>
-      </div>
-      <div class="hud-mode-group">
-        <button class="hud-mode-btn" id="mode-icons-only" onclick="setHudMode('icons-only')">Somente<br>Ícones</button>
-        <button class="hud-mode-btn active" id="mode-icons-text" onclick="setHudMode('icons-text')">Ícones e<br>Título</button>
-        <button class="hud-mode-btn" id="mode-text-only" onclick="setHudMode('text-only')">Somente<br>Texto</button>
-      </div>
+      <span>Configurações • Camcore V1.0.9</span>
     </div>
 
     <div class="gear-box" id="linux-only">
-      <div class="gear-row"><span>Volume do áudio recebido</span><span class="value" id="volume-val">100%</span></div>
+      <div class="gear-row"><span>Volume</span><span id="volume-val">100%</span></div>
       <input id="volume" type="range" min="0" max="100" value="100" oninput="setVolume(this.value)">
-      <button class="btn-wide" id="mute-btn" onclick="toggleMute()">Mudo</button>
+      <button class="btn-icon-wide" id="mute-btn" onclick="toggleMute()" title="Mudo">
+        <svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+      </button>
     </div>
 
     <div class="gear-box" id="virtualcam-box">
-      <div class="gear-row"><span>Câmera virtual</span><span class="value" id="vcam-state">Verificando</span></div>
+      <div class="gear-row"><span>Câmera Virtual</span><span id="vcam-state">Verificando</span></div>
       <div class="hint" id="vcam-msg">/dev/video10</div>
-      <button class="btn-wide" id="vcam-btn" onclick="enableVirtualCam()">Ativar câmera virtual</button>
+      <button class="btn-icon-wide" id="vcam-btn" onclick="enableVirtualCam()" title="Ativar Câmera Virtual">
+        <svg viewBox="0 0 24 24"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+      </button>
     </div>
 
     <div class="gear-box">
-      <div class="gear-row"><span>Estatísticas</span><span class="value" id="stats-res">—</span></div>
-      <div class="hint" id="stats-line">Nenhum vídeo recebido.</div>
+      <div class="gear-row"><span>Estatísticas</span><span id="stats-res">—</span></div>
+      <div class="hint" id="stats-line">Sem sinal</div>
     </div>
 
-    <div class="gear-item" onclick="openExternal('https://nubank.com.br/cobrar/d3f480/6afa139c-effe-4354-b8ea-a24f342aba33')">
-      <span>Contribuir</span><span class="badge">Nubank</span>
+    <!-- Itens Readicionados: Contribuir, Reportar, Sobre, Leia-me -->
+    <div class="gear-link-item" onclick="openExternal('https://nubank.com.br/cobrar/d3f480/6afa139c-effe-4354-b8ea-a24f342aba33')">
+      <span>Contribuir</span>
+      <span class="gear-badge">Nubank</span>
     </div>
 
-    <div class="gear-item" onclick="openExternal('https://github.com/solmus')">
-      <span>Reportar</span><span class="badge">GitHub</span>
+    <div class="gear-link-item" onclick="openExternal('https://github.com/Solmus/Camcore-Suite')">
+      <span>Reportar</span>
+      <span class="gear-badge">GitHub</span>
     </div>
 
-    <div class="gear-item close-app" onclick="closeApplication()">
-      <span>Encerrar Aplicativo</span>
-      <span style="font-size:11px">Desconectar e Sair</span>
+    <div class="gear-link-item" onclick="openModal('about-modal-backdrop')">
+      <span>Sobre</span>
+      <span class="gear-badge">V1.0.9</span>
+    </div>
+
+    <div class="gear-link-item" onclick="openModal('readme-modal-backdrop')">
+      <span>Leia-me</span>
+      <span class="gear-badge">Guia</span>
     </div>
   </div>
 
+  <!-- HUD Principal: Apenas Ícones (sem -90° e +90°) -->
   <div id="hud">
     <div class="top-bar">
-      <div class="brand-pill" title="Status da conexão">
-        <img src="logo.svg" alt="Camcore Logo">
-        <span>Camcore V1.0.6</span>
+      <div class="brand-pill">
+        <img src="logo.svg" alt="Camcore">
         <span class="status-dot searching" id="status-dot"></span>
         <span id="status-text">Pronto</span>
       </div>
 
       <div class="top-actions">
-        <button class="btn-top" onclick="togglePanel('connect-panel')" title="Opções de Conexão">
+        <button class="btn-top" id="android-only" onclick="enableBlackoutScreen()" title="Apagar tela e poupar bateria">
+          <svg viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+
+        <button class="btn-top" onclick="togglePanel('connect-panel')" title="Conexão">
           <svg viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></svg>
-          <span>Conectar</span>
         </button>
 
-        <button class="btn-top" onclick="hideHud()" title="Ocultar toda a HUD">
+        <button class="btn-top" onclick="hideHud()" title="Ocultar HUD">
           <svg viewBox="0 0 24 24"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
-          <span>Ocultar</span>
         </button>
 
-        <button class="btn-top" onclick="togglePanel('gear-panel')" title="Configurações e Opções">
+        <button class="btn-top" onclick="togglePanel('gear-panel')" title="Configurações">
           <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         </button>
       </div>
     </div>
 
+    <!-- Barra Inferior: Sem botões -90° e +90°; AF ao lado do Mic; Encerrar no final -->
     <div class="bottom-dock" id="bottom-dock" onclick="event.stopPropagation()">
-      <div class="dock-row">
-        <div class="select-wrap" title="Resolução de Vídeo">
-          <svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M7 15V9l3 6V9"/><path d="M14 9h3v6h-3z"/></svg>
-          <select id="res-select" class="dock-select" onchange="changeResolution(this.value)">
-            <option value="480p">480p</option>
-            <option value="720p" selected>720p</option>
-            <option value="1080p">1080p</option>
-            <option value="4k">4K</option>
-          </select>
-        </div>
-
-        <div class="select-wrap" title="Taxa de Quadros (FPS)">
-          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
-          <select id="fps-select" class="dock-select" onchange="changeFPS(this.value)">
-            <option value="15">15 FPS</option>
-            <option value="30" selected>30 FPS</option>
-            <option value="60">60 FPS</option>
-            <option value="120">120 FPS</option>
-          </select>
-        </div>
-
-        <button class="btn-dock" id="btn-switch-cam" onclick="switchCamera()" title="Alternar Câmera Frontal/Traseira">
-          <svg viewBox="0 0 24 24"><path d="M20 11A8.1 8.1 0 0 0 4.5 9M4 5v4h4"/><path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4"/></svg>
-          <span class="btn-label">Câmera</span>
-        </button>
-
-        <button class="btn-dock active" id="btn-toggle-cam" onclick="toggleVideo()" title="Ativar/Desativar Vídeo">
-          <svg viewBox="0 0 24 24"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
-          <span class="btn-label">Vídeo</span>
-        </button>
-
-        <button class="btn-dock active" id="btn-toggle-mic" onclick="toggleAudio()" title="Ativar/Desativar Áudio">
-          <svg viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>
-          <span class="btn-label">Áudio</span>
-        </button>
+      <div class="select-wrap" title="Resolução">
+        <select id="res-select" class="dock-select" onchange="changeResolution(this.value)">
+          <option value="480p">480p</option>
+          <option value="720p" selected>720p</option>
+          <option value="1080p">1080p</option>
+          <option value="4k">4K</option>
+        </select>
       </div>
 
-      <div class="dock-row">
-        <button class="btn-dock" onclick="rotateFrame(-90)" title="Rotacionar -90°">
-          <svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
-          <span class="btn-label">-90°</span>
-        </button>
-
-        <button class="btn-dock" onclick="rotateFrame(90)" title="Rotacionar +90°">
-          <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
-          <span class="btn-label">+90°</span>
-        </button>
-
-        <button class="btn-dock active" id="btn-auto-rot" onclick="toggleAutoRotate()" title="Giroscópio Automático">
-          <svg viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2" ry="2"/><path d="M2 12h2"/><path d="M20 12h2"/></svg>
-          <span class="btn-label">Auto</span>
-        </button>
-
-        <button class="btn-dock" id="btn-flip-h" onclick="toggleFlipH()" title="Espelhar Horizontal">
-          <svg viewBox="0 0 24 24"><polyline points="7 8 3 12 7 16"/><polyline points="17 8 21 12 17 16"/><line x1="12" y1="3" x2="12" y2="21"/></svg>
-          <span class="btn-label">Flip H</span>
-        </button>
-
-        <button class="btn-dock" id="btn-flip-v" onclick="toggleFlipV()" title="Espelhar Vertical">
-          <svg viewBox="0 0 24 24"><polyline points="8 7 12 3 16 7"/><polyline points="8 17 12 21 16 17"/><line x1="3" y1="12" x2="21" y2="12"/></svg>
-          <span class="btn-label">Flip V</span>
-        </button>
-
-        <button class="btn-dock" id="btn-fit" onclick="toggleFit()" title="Ajustar Proporção na Tela">
-          <svg viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
-          <span class="btn-label">Ajustar</span>
-        </button>
-
-        <button class="btn-dock" id="btn-af" onclick="triggerAutoFocus()" title="Foco Automático">
-          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/></svg>
-          <span class="btn-label">AF</span>
-        </button>
-
-        <button class="btn-dock danger btn-disconnect-dock" onclick="closeApplication()" title="Desconectar e Fechar o App">
-          <svg viewBox="0 0 24 24"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
-          <span class="btn-label">Encerrar</span>
-        </button>
+      <div class="select-wrap" title="FPS">
+        <select id="fps-select" class="dock-select" onchange="changeFPS(this.value)">
+          <option value="30" selected>30</option>
+          <option value="60">60</option>
+        </select>
       </div>
+
+      <button class="btn-dock" id="btn-switch-cam" onclick="switchCamera()" title="Alternar Câmera">
+        <svg viewBox="0 0 24 24"><path d="M20 11A8.1 8.1 0 0 0 4.5 9M4 5v4h4"/><path d="M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4"/></svg>
+      </button>
+
+      <button class="btn-dock active" id="btn-toggle-cam" onclick="toggleVideo()" title="Vídeo">
+        <svg viewBox="0 0 24 24"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+      </button>
+
+      <button class="btn-dock active" id="btn-toggle-mic" onclick="toggleAudio()" title="Microfone">
+        <svg viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>
+      </button>
+
+      <button class="btn-dock" id="btn-af" onclick="triggerAutoFocus()" title="Foco Automático">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/></svg>
+      </button>
+
+      <button class="btn-dock active" id="btn-auto-rot" onclick="toggleAutoRotate()" title="Auto Rotação">
+        <svg viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2" ry="2"/><path d="M2 12h2"/><path d="M20 12h2"/></svg>
+      </button>
+
+      <button class="btn-dock" id="btn-flip-h" onclick="toggleFlipH()" title="Espelhar Horizontal">
+        <svg viewBox="0 0 24 24"><polyline points="7 8 3 12 7 16"/><polyline points="17 8 21 12 17 16"/><line x1="12" y1="3" x2="12" y2="21"/></svg>
+      </button>
+
+      <button class="btn-dock" id="btn-flip-v" onclick="toggleFlipV()" title="Espelhar Vertical">
+        <svg viewBox="0 0 24 24"><polyline points="8 7 12 3 16 7"/><polyline points="8 17 12 21 16 17"/><line x1="3" y1="12" x2="21" y2="12"/></svg>
+      </button>
+
+      <button class="btn-dock" id="btn-fit" onclick="toggleFit()" title="Ajustar Proporção">
+        <svg viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+      </button>
+
+      <button class="btn-dock danger" id="btn-exit-app" onclick="openModal('exit-modal-backdrop')" title="Fechar / Encerrar">
+        <svg viewBox="0 0 24 24"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+      </button>
     </div>
   </div>
 
-  <div id="toast">HUD oculta • Toque na tela para exibir</div>
+  <div id="toast">HUD oculta</div>
 
 <script>
 'use strict';
-
-/* ================================================================
-   Camcore Suite V1.0
-   Linux = cliente (recebe vídeo/áudio, câmera virtual)
-   Android = servidor (captura e transmite)
-   ================================================================ */
 
 const API = window.electronAPI || null;
 const IS_LINUX = !!(API && API.platform === 'linux');
 const IS_ANDROID = !!window.AndroidCamcoreBridge;
 const PLATFORM = IS_LINUX ? 'linux' : (IS_ANDROID ? 'android' : 'browser');
+
+let lastSentStreamAspect = 0;
 
 const videoEl = document.getElementById('cam-video');
 const captureCanvas = document.getElementById('capture-canvas');
@@ -697,21 +646,15 @@ const state = {
   flipH: false,
   flipV: false,
   fitContain: false,
-  hudMode: localStorage.getItem('camcore_hud_mode') || 'icons-text',
   cameraReady: false,
-  cameraError: null,
   consumers: 0,
   streaming: false,
   producerWs: null,
   producerTimer: null,
-  lastStatusSent: 0,
   previewRaf: 0,
   lastEncodeAt: 0,
   encoding: false,
-  deviceMode: '',
   bridgeInfo: {},
-  producerStatus: {},
-  lastRemoteFrameAt: 0,
   remoteDecoding: 0,
   audioCtx: null,
   audioGain: null,
@@ -719,26 +662,17 @@ const state = {
   audioSource: null,
   audioSilentGain: null,
   audioSampleRate: 48000,
-  audioResamplePos: 0,
-  audioResampleBuf: new Float32Array(0),
-  pcmAccumulator: [],
-  pcmAccumulated: 0,
   muted: false,
   volume: 100,
   nextAudioTime: 0,
-  virtualCam: null,
-  stats: null,
-  isClosing: false
+  isClosing: false,
+  sessionTerminated: false
 };
-
-/* ----------------------------------------------------------------
-   Inicialização
-   ---------------------------------------------------------------- */
 
 window.addEventListener('DOMContentLoaded', () => {
   document.body.classList.add(`platform-${PLATFORM}`);
-  setHudMode(state.hudMode);
   syncSelectors();
+  updateDockLayout();
 
   if (IS_LINUX) initLinux();
   else if (IS_ANDROID) initAndroid();
@@ -747,45 +681,23 @@ window.addEventListener('DOMContentLoaded', () => {
   document.addEventListener('pointerdown', resumeAndroidAudio, { passive: true });
 });
 
-/* Callbacks chamados pelo Android nativo. Ficam no escopo global para
-   funcionar mesmo se o servidor notificar antes do DOMContentLoaded. */
 window.camcoreConsumersChanged = (count) => {
+  if (state.sessionTerminated || state.isClosing) return;
   state.consumers = Number(count) || 0;
   if (!IS_ANDROID) return;
   if (state.consumers > 0) {
     state.streaming = !!state.stream;
-    setStatusUI('connected', state.streaming ? 'Transmitindo para o Linux' : 'Linux conectado • aguardando câmera');
+    setStatusUI('connected', state.streaming ? 'Transmitindo' : 'Conectado');
   } else {
     state.streaming = false;
-    setStatusUI('searching', state.cameraReady ? 'Servidor ativo • aguardando Linux' : 'Iniciando a câmera...');
+    setStatusUI('searching', 'Aguardando Linux');
   }
   updateAndroidInfo();
   sendProducerStatus();
 };
 
-window.camcoreServerStatus = (json) => {
-  try {
-    const info = typeof json === 'string' ? JSON.parse(json) : json;
-    state.bridgeInfo = { ...state.bridgeInfo, ...info };
-    updateAndroidInfo();
-    if (info && info.error) {
-      setStatusUI('error', 'Erro no servidor');
-      showToast('Servidor: ' + info.error);
-    }
-  } catch (_) {}
-};
-
-window.camcoreAppPause = () => {
-  state.streaming = false;
-};
-
-window.camcoreAppResume = () => {
-  if (state.consumers > 0 && state.stream) state.streaming = true;
-  resumeAndroidAudio();
-};
-
-window.camcoreNativeMessage = (message) => {
-  if (message) showToast(String(message));
+window.camcoreRemoteShutdown = () => {
+  executeImmediateTerminate();
 };
 
 function syncSelectors() {
@@ -795,31 +707,98 @@ function syncSelectors() {
   if (fps) fps.value = String(state.fps);
 }
 
-/* ----------------------------------------------------------------
-   HUD / painéis
-   ---------------------------------------------------------------- */
+function updateDockLayout() {
+  const dock = document.getElementById('bottom-dock');
+  if (!dock) return;
+  const isVerticalLayout = window.innerWidth < 640 || window.innerHeight > window.innerWidth;
+  dock.classList.toggle('portrait-dock', isVerticalLayout);
+}
 
-function setHudMode(mode) {
-  state.hudMode = mode;
-  document.body.classList.remove('hud-icons-only', 'hud-icons-text', 'hud-text-only');
-  document.body.classList.add(`hud-${mode}`);
-  document.querySelectorAll('.hud-mode-btn').forEach((b) => b.classList.remove('active'));
-  const activeBtn = document.getElementById(`mode-${mode}`);
-  if (activeBtn) activeBtn.classList.add('active');
-  const badgeMap = {
-    'icons-only': 'Somente Ícones',
-    'icons-text': 'Ícones e Título',
-    'text-only': 'Somente Texto'
-  };
-  const badge = document.getElementById('hud-mode-badge');
-  if (badge) badge.textContent = badgeMap[mode] || 'Ícones e Título';
-  try { localStorage.setItem('camcore_hud_mode', mode); } catch (_) {}
+function enableBlackoutScreen() {
+  closeAllPanels();
+  document.getElementById('blackout-screen').classList.add('active');
+  if (IS_ANDROID && window.AndroidCamcoreBridge && window.AndroidCamcoreBridge.setLowBrightness) {
+    try { window.AndroidCamcoreBridge.setLowBrightness(true); } catch (_) {}
+  }
+}
+
+function disableBlackoutScreen() {
+  document.getElementById('blackout-screen').classList.remove('active');
+  if (IS_ANDROID && window.AndroidCamcoreBridge && window.AndroidCamcoreBridge.setLowBrightness) {
+    try { window.AndroidCamcoreBridge.setLowBrightness(false); } catch (_) {}
+  }
+}
+
+function openModal(id) {
+  closeAllPanels();
+  const el = document.getElementById(id);
+  if (el) el.classList.add('open');
+}
+
+function closeModal(id) {
+  const el = document.getElementById(id);
+  if (el) el.classList.remove('open');
+}
+
+function openExternal(url) {
+  closeAllPanels();
+  if (IS_LINUX && API && API.openExternal) {
+    API.openExternal(url);
+  } else if (IS_ANDROID && window.AndroidCamcoreBridge && window.AndroidCamcoreBridge.openExternal) {
+    try { window.AndroidCamcoreBridge.openExternal(url); } catch (_) {}
+  } else {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+}
+
+function openExternalReadme() {
+  if (IS_LINUX && API && API.openReadme) {
+    API.openReadme();
+  } else {
+    openExternal('https://github.com/Solmus/Camcore-Suite#readme');
+  }
+}
+
+function confirmFullShutdown() {
+  closeModal('exit-modal-backdrop');
+  state.sessionTerminated = true;
+  state.isClosing = true;
+
+  if (IS_LINUX && API && API.shutdownSession) {
+    API.shutdownSession();
+  } else if (IS_ANDROID) {
+    sendProducerJson({ type: 'shutdown_session' });
+  }
+
+  setTimeout(() => {
+    executeImmediateTerminate();
+  }, 180);
+}
+
+function executeImmediateTerminate() {
+  state.sessionTerminated = true;
+  state.isClosing = true;
+  clearTimeout(state.producerTimer);
+  stopCameraStream();
+
+  if (state.producerWs) {
+    try { state.producerWs.close(); } catch (_) {}
+    state.producerWs = null;
+  }
+
+  if (IS_LINUX && API && API.closeApp) {
+    API.closeApp();
+  } else if (IS_ANDROID && window.AndroidCamcoreBridge && window.AndroidCamcoreBridge.exitAppCompletely) {
+    try { window.AndroidCamcoreBridge.exitAppCompletely(); } catch (_) {}
+  } else {
+    window.close();
+  }
 }
 
 function hideHud() {
   closeAllPanels();
   document.getElementById('hud').classList.add('hidden');
-  showToast('HUD oculta • Toque na tela para exibir');
+  showToast('HUD oculta');
 }
 
 function showHud() {
@@ -852,7 +831,7 @@ function showToast(msg) {
   t.textContent = msg;
   t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
 }
 
 function setStatusUI(stateName, text) {
@@ -875,8 +854,7 @@ function setNoSignal(show, title, text, chip) {
 }
 
 function setPaused(show) {
-  if (!pausedOverlay) return;
-  pausedOverlay.classList.toggle('show', !!show);
+  if (pausedOverlay) pausedOverlay.classList.toggle('show', !!show);
 }
 
 function setFitContain(value) {
@@ -886,30 +864,25 @@ function setFitContain(value) {
   document.getElementById('btn-fit').classList.toggle('active', state.fitContain);
 }
 
-/* ----------------------------------------------------------------
-   Android — servidor de câmera
-   ---------------------------------------------------------------- */
-
+/* Android Server */
 function initAndroid() {
-  setStatusUI('searching', 'Iniciando servidor...');
-  setNoSignal(true, 'Iniciando a câmera...', 'Permita o acesso à câmera e ao microfone.', 'Servidor Android');
+  setStatusUI('searching', 'Iniciando...');
   updateAndroidInfo();
   connectProducer();
   startCamera();
-  setInterval(updateAndroidInfo, 2000);
-  setInterval(() => { if (state.producerWs && state.producerWs.readyState === WebSocket.OPEN) sendProducerStatus(); }, 5000);
-
-  requestAndroidPermissions();
+  setInterval(updateAndroidInfo, 2500);
+  if (IS_ANDROID && window.AndroidCamcoreBridge && window.AndroidCamcoreBridge.requestPermissions) {
+    try { window.AndroidCamcoreBridge.requestPermissions(); } catch (_) {}
+  }
 }
 
 function initBrowser() {
-  setStatusUI('searching', 'Pré-visualização local');
-  setNoSignal(true, 'Modo de pré-visualização', 'Abra pelo aplicativo Linux (Electron) ou pelo APK Android para transmitir.', 'Navegador');
+  setStatusUI('searching', 'Local');
   startCamera();
 }
 
 function updateAndroidInfo() {
-  if (!IS_ANDROID) return;
+  if (!IS_ANDROID || state.sessionTerminated) return;
   let info = {};
   try {
     if (window.AndroidCamcoreBridge && window.AndroidCamcoreBridge.getServerInfo) {
@@ -917,115 +890,58 @@ function updateAndroidInfo() {
     }
   } catch (_) {}
   state.bridgeInfo = { ...state.bridgeInfo, ...info };
-
   const ips = Array.isArray(info.ips) && info.ips.length ? info.ips : ['0.0.0.0'];
   const port = info.port || 8765;
-  const primary = ips[0] || '0.0.0.0';
   const ipEl = document.getElementById('android-ip');
-  if (ipEl) ipEl.textContent = `${primary}:${port}`;
-
+  if (ipEl) ipEl.textContent = `${ips[0]}:${port}`;
   const clients = Number(info.consumers) || 0;
   state.consumers = clients;
   const clientsEl = document.getElementById('android-clients');
-  if (clientsEl) clientsEl.textContent = clients === 1 ? '1 cliente Linux conectado' : `${clients} clientes Linux conectados`;
-
-  const statusEl = document.getElementById('android-status');
-  if (statusEl) {
-    if (info.wsRunning === false) {
-      statusEl.textContent = 'Servidor WebSocket indisponível';
-      statusEl.style.color = '#fb7185';
-      setStatusUI('error', 'Erro no servidor');
-    } else if (clients > 0) {
-      statusEl.textContent = state.streaming ? 'Transmitindo vídeo e áudio' : 'Linux conectado; preparando a câmera';
-      statusEl.style.color = 'var(--success)';
-    } else {
-      statusEl.textContent = 'Aguardando o aplicativo Linux conectar...';
-      statusEl.style.color = '';
-    }
-  }
-
-  const deviceEl = document.getElementById('android-device');
-  if (deviceEl) {
-    const extra = ips.slice(1).map((ip) => `${ip}:${port}`).join('  •  ');
-    deviceEl.textContent = (info.deviceName ? info.deviceName + '  •  ' : '') + (extra || 'Wi-Fi / USB / IP');
-  }
-
-  if (state.cameraReady && clients === 0) {
-    setStatusUI('searching', 'Servidor ativo • aguardando Linux');
-  }
-  if (state.cameraReady) {
-    setNoSignal(false);
-  }
-}
-
-function requestAndroidPermissions() {
-  if (IS_ANDROID && window.AndroidCamcoreBridge && window.AndroidCamcoreBridge.requestPermissions) {
-    try { window.AndroidCamcoreBridge.requestPermissions(); } catch (_) {}
-  }
+  if (clientsEl) clientsEl.textContent = `${clients} conectados`;
+  if (state.cameraReady) setNoSignal(false);
 }
 
 function restartAndroidServers() {
+  if (state.sessionTerminated) return;
   if (IS_ANDROID && window.AndroidCamcoreBridge && window.AndroidCamcoreBridge.restartServers) {
-    try {
-      window.AndroidCamcoreBridge.restartServers();
-      showToast('Servidor reiniciado');
-      setTimeout(updateAndroidInfo, 800);
-    } catch (_) {}
-  } else {
-    showToast('Reinício disponível apenas no Android');
+    try { window.AndroidCamcoreBridge.restartServers(); showToast('Servidor reiniciado'); } catch (_) {}
   }
 }
 
 function connectProducer() {
+  if (state.sessionTerminated || state.isClosing) return;
   clearTimeout(state.producerTimer);
-  const url = 'ws://127.0.0.1:8765/?role=producer';
   let socket;
   try {
-    socket = new WebSocket(url);
+    socket = new WebSocket('ws://127.0.0.1:8765/?role=producer');
   } catch (_) {
-    state.producerTimer = setTimeout(connectProducer, 1500);
     return;
   }
   state.producerWs = socket;
   socket.binaryType = 'arraybuffer';
 
   socket.onopen = () => {
-    sendProducerHello();
+    sendProducerJson({ type: 'producer_hello', app: 'Camcore Suite Android', protocol: 2 });
     sendProducerStatus();
   };
 
   socket.onmessage = (event) => {
     if (typeof event.data !== 'string') return;
-    handleProducerMessage(event.data);
+    let msg;
+    try { msg = JSON.parse(event.data); } catch (_) { return; }
+    if (!msg) return;
+    if (msg.type === 'shutdown_session') {
+      executeImmediateTerminate();
+      return;
+    }
+    if (msg.type === 'control') applyRemoteControl(msg);
+    if (msg.type === 'consumer_hello') sendProducerStatus();
   };
 
   socket.onclose = () => {
     if (state.producerWs === socket) state.producerWs = null;
     state.streaming = false;
-    if (!state.isClosing) {
-      clearTimeout(state.producerTimer);
-      state.producerTimer = setTimeout(connectProducer, 1200);
-    }
   };
-
-  socket.onerror = () => {
-    try { socket.close(); } catch (_) {}
-  };
-}
-
-function handleProducerMessage(raw) {
-  let msg;
-  try { msg = JSON.parse(raw); } catch (_) { return; }
-  if (!msg) return;
-
-  if (msg.type === 'control') {
-    applyRemoteControl(msg);
-    return;
-  }
-  if (msg.type === 'consumer_hello') {
-    sendProducerStatus();
-    return;
-  }
 }
 
 function applyRemoteControl(cmd) {
@@ -1036,50 +952,30 @@ function applyRemoteControl(cmd) {
     case 'toggle_audio': toggleAudio(); break;
     case 'resolution': changeResolution(cmd.value); break;
     case 'fps': changeFPS(cmd.value); break;
-    case 'rotate': rotateFrame(Number(cmd.delta) || 90); break;
     case 'auto_rotate': setAutoRotate(cmd.value !== false); break;
     case 'flip_h': setFlipH(cmd.value !== false); break;
     case 'flip_v': setFlipV(cmd.value !== false); break;
     case 'fit': setFitContain(cmd.value !== false); break;
     case 'autofocus': triggerAutoFocus(); break;
-    default: break;
   }
 }
 
-function sendProducerHello() {
-  const info = state.bridgeInfo || {};
-  const deviceName = info.deviceName || (navigator.userAgent.includes('Android') ? 'Android' : 'Navegador');
-  sendProducerJson({
-    type: 'producer_hello',
-    app: 'Camcore Suite Android',
-    deviceName,
-    version: info.version || '1.0.0',
-    protocol: 2
-  });
-}
-
 function sendProducerStatus() {
-  const info = state.bridgeInfo || {};
   sendProducerJson({
     type: 'status',
     videoEnabled: state.videoEnabled,
     audioEnabled: state.audioEnabled,
     resolution: state.resolution,
     fps: state.fps,
-    facingMode: state.facingMode,
     rotation: state.rotation,
     autoRotate: state.autoRotate,
     flipH: state.flipH,
     flipV: state.flipV,
     fitContain: state.fitContain,
     cameraReady: state.cameraReady,
-    cameraError: state.cameraError || null,
     streaming: state.streaming,
-    consumers: state.consumers,
-    deviceName: info.deviceName || null,
-    audioSampleRate: state.audioSampleRate
+    consumers: state.consumers
   });
-  state.lastStatusSent = Date.now();
 }
 
 function sendProducerJson(obj) {
@@ -1089,32 +985,17 @@ function sendProducerJson(obj) {
 }
 
 function sendProducerBinary(buffer) {
-  if (!state.producerWs || state.producerWs.readyState !== WebSocket.OPEN) return false;
+  if (state.sessionTerminated || !state.producerWs || state.producerWs.readyState !== WebSocket.OPEN) return false;
   if (state.producerWs.bufferedAmount > 6 * 1024 * 1024) return false;
-  try {
-    state.producerWs.send(buffer);
-    return true;
-  } catch (_) {
-    return false;
-  }
+  try { state.producerWs.send(buffer); return true; } catch (_) { return false; }
 }
 
-/* ----------------------------------------------------------------
-   Captura da câmera (Android / navegador)
-   ---------------------------------------------------------------- */
-
 async function startCamera() {
+  if (state.sessionTerminated) return;
   stopCameraStream();
   state.cameraReady = false;
-  state.cameraError = null;
-  setPaused(false);
 
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    state.cameraError = 'WebView sem suporte a getUserMedia';
-    showToast(state.cameraError);
-    sendProducerStatus();
-    return;
-  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
 
   const base = {
     video: {
@@ -1122,43 +1003,18 @@ async function startCamera() {
       ...resMap[state.resolution],
       frameRate: { ideal: state.fps, max: state.fps }
     },
-    audio: {
-      echoCancellation: false,
-      noiseSuppression: false,
-      autoGainControl: false,
-      channelCount: 1,
-      sampleRate: 48000
-    }
+    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1, sampleRate: 48000 }
   };
 
   let stream = null;
-  let lastError = null;
-
-  try {
-    stream = await navigator.mediaDevices.getUserMedia(base);
-  } catch (err) {
-    lastError = err;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ ...base, audio: false });
-    } catch (err2) {
-      lastError = err2;
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: state.facingMode } },
-          audio: false
-        });
-      } catch (err3) {
-        lastError = err3;
-      }
-    }
+  try { stream = await navigator.mediaDevices.getUserMedia(base); }
+  catch (_) {
+    try { stream = await navigator.mediaDevices.getUserMedia({ ...base, audio: false }); }
+    catch (_2) {}
   }
 
   if (!stream) {
-    state.cameraError = lastError && lastError.message ? lastError.message : 'Não foi possível acessar a câmera';
-    setStatusUI('error', 'Câmera indisponível');
-    setNoSignal(true, 'Câmera indisponível', 'Permita o acesso à câmera e ao microfone nas configurações do aplicativo.', 'Permissão necessária');
-    showToast('Câmera: ' + state.cameraError);
-    sendProducerStatus();
+    setStatusUI('error', 'Sem câmera');
     return;
   }
 
@@ -1167,21 +1023,19 @@ async function startCamera() {
   try { await videoEl.play(); } catch (_) {}
 
   state.cameraReady = true;
-  state.cameraError = null;
   setNoSignal(false);
   applyMediaTrackStates();
   setupCaptureAudio(stream);
   startPreviewLoop();
-  setTimeout(computeAutoRotation, 350);
+  setTimeout(computeAutoRotation, 300);
   sendProducerStatus();
 
   if (state.consumers > 0) {
     state.streaming = true;
-    setStatusUI('connected', 'Transmitindo para o Linux');
+    setStatusUI('connected', 'Transmitindo');
   } else {
-    setStatusUI('searching', 'Servidor ativo • aguardando Linux');
+    setStatusUI('searching', 'Aguardando Linux');
   }
-  updateAndroidInfo();
 }
 
 function stopCameraStream() {
@@ -1189,7 +1043,7 @@ function stopCameraStream() {
   state.previewRaf = 0;
   state.streaming = false;
   if (state.stream) {
-    state.stream.getTracks().forEach((track) => { try { track.stop(); } catch (_) {} });
+    state.stream.getTracks().forEach((t) => { try { t.stop(); } catch (_) {} });
     state.stream = null;
   }
   videoEl.srcObject = null;
@@ -1199,7 +1053,7 @@ function stopCameraStream() {
 function startPreviewLoop() {
   cancelAnimationFrame(state.previewRaf);
   const loop = () => {
-    if (!state.stream) return;
+    if (!state.stream || state.sessionTerminated) return;
     drawCaptureFrame();
     state.previewRaf = requestAnimationFrame(loop);
   };
@@ -1238,8 +1092,7 @@ function drawCaptureFrame() {
     state.lastEncodeAt = now;
     state.encoding = true;
     const quality = state.resolution === '4k' ? 0.52 : state.resolution === '1080p' ? 0.62 : 0.72;
-    const canvas = captureCanvas;
-    canvas.toBlob(async (blob) => {
+    captureCanvas.toBlob(async (blob) => {
       try {
         if (!blob) return;
         const arrayBuffer = await blob.arrayBuffer();
@@ -1247,8 +1100,7 @@ function drawCaptureFrame() {
         packet[0] = 1;
         packet.set(new Uint8Array(arrayBuffer), 1);
         sendProducerBinary(packet.buffer);
-      } catch (_) {
-      } finally {
+      } catch (_) {} finally {
         state.encoding = false;
       }
     }, 'image/jpeg', quality);
@@ -1257,245 +1109,96 @@ function drawCaptureFrame() {
 
 function computeAutoRotation() {
   if (!state.autoRotate) {
-    applyRotation();
+    state.rotation = 0;
+    sendProducerStatus();
     return;
   }
   const portraitScreen = window.innerHeight >= window.innerWidth;
   const videoLandscape = videoEl.videoWidth >= videoEl.videoHeight;
-  let rotation = 0;
-  if (portraitScreen && videoLandscape) {
-    rotation = state.facingMode === 'user' ? 270 : 90;
-  }
-  state.rotation = rotation;
-  applyRotation();
-}
-
-function applyRotation() {
-  if (!state.stream) return;
+  state.rotation = (portraitScreen && videoLandscape) ? (state.facingMode === 'user' ? 270 : 90) : 0;
   sendProducerStatus();
 }
 
 window.addEventListener('resize', () => {
-  if (IS_ANDROID) computeAutoRotation();
-  if (IS_LINUX) {
-    // O canvas remoto se ajusta por CSS; nada a recalcular.
-  }
+  updateDockLayout();
+  if (IS_ANDROID || PLATFORM === 'browser') computeAutoRotation();
 });
-
-if (window.screen && screen.orientation) {
-  screen.orientation.addEventListener('change', () => {
-    if (IS_ANDROID) computeAutoRotation();
-  });
-}
 window.addEventListener('orientationchange', () => {
-  if (IS_ANDROID) computeAutoRotation();
+  updateDockLayout();
+  if (IS_ANDROID || PLATFORM === 'browser') computeAutoRotation();
 });
-
-/* ----------------------------------------------------------------
-   Áudio de captura (Android)
-   ---------------------------------------------------------------- */
 
 async function setupCaptureAudio(stream) {
   stopCaptureAudio();
-  const audioTracks = stream.getAudioTracks();
-  if (!audioTracks.length) {
-    state.audioSampleRate = 48000;
-    return;
-  }
-
+  if (!stream.getAudioTracks().length) return;
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
   if (!AudioCtx) return;
-
   let ctx;
-  try {
-    ctx = new AudioCtx({ sampleRate: 48000, latencyHint: 'interactive' });
-  } catch (_) {
-    try { ctx = new AudioCtx(); } catch (_) { return; }
-  }
+  try { ctx = new AudioCtx({ sampleRate: 48000 }); } catch (_) { ctx = new AudioCtx(); }
   state.audioCtx = ctx;
   state.audioSampleRate = ctx.sampleRate || 48000;
-  try { await ctx.resume(); } catch (_) {}
-
   const source = ctx.createMediaStreamSource(stream);
   state.audioSource = source;
-
   const silent = ctx.createGain();
   silent.gain.value = 0;
   silent.connect(ctx.destination);
   state.audioSilentGain = silent;
 
-  const workletCode = `
-    class CamcorePcmWorklet extends AudioWorkletProcessor {
-      constructor() {
-        super();
-        this.step = 48000 / sampleRate;
-        this.pos = 0;
-        this.prev = 0;
-        this.hasPrev = false;
-        this.chunk = new Float32Array(960);
-        this.offset = 0;
-      }
-      emit(sample) {
-        this.chunk[this.offset++] = sample;
-        if (this.offset >= this.chunk.length) {
-          const pcm = new Int16Array(this.chunk.length);
-          for (let i = 0; i < this.chunk.length; i++) {
-            const s = Math.max(-1, Math.min(1, this.chunk[i]));
-            pcm[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
-          }
-          this.port.postMessage(pcm.buffer, [pcm.buffer]);
-          this.offset = 0;
-        }
-      }
-      process(inputs) {
-        const input = inputs[0];
-        if (!input || !input[0]) return true;
-        const data = input[0];
-        if (Math.abs(this.step - 1) < 0.0001) {
-          for (let i = 0; i < data.length; i++) this.emit(data[i]);
-          return true;
-        }
-        for (let i = 0; i < data.length; i++) {
-          this.pos += this.step;
-          while (this.pos >= 1) {
-            const a = this.hasPrev ? this.prev : data[i];
-            const t = 1 - (this.pos - 1);
-            this.emit(a + (data[i] - a) * Math.min(1, Math.max(0, t)));
-            this.pos -= 1;
-          }
-          this.prev = data[i];
-          this.hasPrev = true;
-        }
-        return true;
-      }
-    }
-    registerProcessor('camcore-pcm', CamcorePcmWorklet);
-  `;
-
   try {
-    const blobUrl = URL.createObjectURL(new Blob([workletCode], { type: 'application/javascript' }));
-    await ctx.audioWorklet.addModule(blobUrl);
-    URL.revokeObjectURL(blobUrl);
-    const node = new AudioWorkletNode(ctx, 'camcore-pcm', {
-      numberOfInputs: 1,
-      numberOfOutputs: 1,
-      outputChannelCount: [1]
-    });
-    source.connect(node);
-    node.connect(silent);
-    node.port.onmessage = (event) => {
-      if (!state.audioEnabled || !state.streaming || state.consumers <= 0) return;
-      sendAudioPacket(event.data);
+    const processor = ctx.createScriptProcessor(2048, 1, 1);
+    processor.onaudioprocess = (event) => {
+      if (!state.audioEnabled || !state.streaming || state.consumers <= 0 || state.sessionTerminated) return;
+      const input = event.inputBuffer.getChannelData(0);
+      const pcm = new Int16Array(input.length);
+      for (let i = 0; i < input.length; i++) {
+        const s = Math.max(-1, Math.min(1, input[i]));
+        pcm[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
+      }
+      const packet = new Uint8Array(1 + pcm.buffer.byteLength);
+      packet[0] = 2;
+      packet.set(new Uint8Array(pcm.buffer), 1);
+      sendProducerBinary(packet.buffer);
     };
-    state.audioNode = node;
-  } catch (_) {
-    // Fallback para WebView antigo sem AudioWorklet.
-    try {
-      const processor = ctx.createScriptProcessor(2048, 1, 1);
-      processor.onaudioprocess = (event) => {
-        if (!state.audioEnabled || !state.streaming || state.consumers <= 0) return;
-        const input = event.inputBuffer.getChannelData(0);
-        const pcm = resampleFloatToPcm48k(input, state.audioSampleRate);
-        if (pcm) sendAudioPacket(pcm.buffer);
-      };
-      source.connect(processor);
-      processor.connect(silent);
-      state.audioNode = processor;
-    } catch (_2) {}
-  }
+    source.connect(processor);
+    processor.connect(silent);
+    state.audioNode = processor;
+  } catch (_) {}
 }
 
 function stopCaptureAudio() {
   try { if (state.audioNode) state.audioNode.disconnect(); } catch (_) {}
   try { if (state.audioSource) state.audioSource.disconnect(); } catch (_) {}
-  try { if (state.audioSilentGain) state.audioSilentGain.disconnect(); } catch (_) {}
-  state.audioNode = null;
-  state.audioSource = null;
-  state.audioSilentGain = null;
-  if (state.audioCtx) {
-    try { state.audioCtx.close(); } catch (_) {}
-    state.audioCtx = null;
-  }
+  if (state.audioCtx) { try { state.audioCtx.close(); } catch (_) {} state.audioCtx = null; }
 }
 
 function resumeAndroidAudio() {
-  if (state.audioCtx && state.audioCtx.state === 'suspended') {
-    state.audioCtx.resume().catch(() => {});
-  }
+  if (state.audioCtx && state.audioCtx.state === 'suspended') state.audioCtx.resume().catch(() => {});
 }
 
-function resampleFloatToPcm48k(input, inputRate) {
-  if (!input || !input.length) return null;
-  const ratio = inputRate / 48000;
-  if (Math.abs(ratio - 1) < 0.001) {
-    const pcm = new Int16Array(input.length);
-    for (let i = 0; i < input.length; i++) {
-      const s = Math.max(-1, Math.min(1, input[i]));
-      pcm[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
-    }
-    return pcm;
-  }
-  const outLength = Math.floor(input.length / ratio);
-  if (outLength <= 0) return null;
-  const pcm = new Int16Array(outLength);
-  for (let i = 0; i < outLength; i++) {
-    const pos = i * ratio;
-    const before = Math.floor(pos);
-    const after = Math.min(input.length - 1, before + 1);
-    const t = pos - before;
-    const s = Math.max(-1, Math.min(1, input[before] * (1 - t) + input[after] * t));
-    pcm[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
-  }
-  return pcm;
-}
-
-function sendAudioPacket(arrayBuffer) {
-  const packet = new Uint8Array(1 + arrayBuffer.byteLength);
-  packet[0] = 2;
-  packet.set(new Uint8Array(arrayBuffer), 1);
-  sendProducerBinary(packet.buffer);
-}
-
-/* ----------------------------------------------------------------
-   Controles comuns
-   ---------------------------------------------------------------- */
-
+/* Controles */
 function changeResolution(value) {
   if (!resMap[value]) return;
   state.resolution = value;
-  try { localStorage.setItem('camcore_resolution', value); } catch (_) {}
+  localStorage.setItem('camcore_resolution', value);
   syncSelectors();
-  if (IS_ANDROID || PLATFORM === 'browser') {
-    showToast('Aplicando ' + value.toUpperCase() + '...');
-    startCamera();
-  } else {
-    API.control({ action: 'resolution', value });
-    showToast('Solicitado ' + value.toUpperCase() + ' ao celular');
-  }
+  if (IS_ANDROID || PLATFORM === 'browser') startCamera();
+  else API.control({ action: 'resolution', value });
 }
 
 function changeFPS(value) {
-  const fps = parseInt(value, 10) || 30;
-  state.fps = fps;
-  try { localStorage.setItem('camcore_fps', String(fps)); } catch (_) {}
+  state.fps = parseInt(value, 10) || 30;
+  localStorage.setItem('camcore_fps', String(state.fps));
   syncSelectors();
-  if (IS_ANDROID || PLATFORM === 'browser') {
-    showToast('Taxa ajustada para ' + fps + ' FPS');
-    startCamera();
-  } else {
-    API.control({ action: 'fps', value: fps });
-    showToast('Solicitado ' + fps + ' FPS ao celular');
-  }
+  if (IS_ANDROID || PLATFORM === 'browser') startCamera();
+  else API.control({ action: 'fps', value: state.fps });
 }
 
 function switchCamera() {
   if (IS_ANDROID || PLATFORM === 'browser') {
     state.facingMode = state.facingMode === 'environment' ? 'user' : 'environment';
-    showToast('Câmera ' + (state.facingMode === 'user' ? 'frontal' : 'traseira'));
     startCamera();
   } else {
     API.control({ action: 'switch_camera' });
-    showToast('Alternando câmera no celular...');
   }
 }
 
@@ -1504,7 +1207,6 @@ function toggleVideo() {
     state.videoEnabled = !state.videoEnabled;
     applyMediaTrackStates();
     updateToggleUI();
-    if (!state.videoEnabled) captureCtx.clearRect(0, 0, captureCanvas.width, captureCanvas.height);
     sendProducerStatus();
   } else {
     API.control({ action: 'toggle_video' });
@@ -1529,43 +1231,22 @@ function toggleAudio() {
 
 function applyMediaTrackStates() {
   if (!state.stream) return;
-  state.stream.getVideoTracks().forEach((track) => { track.enabled = state.videoEnabled; });
-  state.stream.getAudioTracks().forEach((track) => { track.enabled = state.audioEnabled; });
+  state.stream.getVideoTracks().forEach((t) => { t.enabled = state.videoEnabled; });
+  state.stream.getAudioTracks().forEach((t) => { t.enabled = state.audioEnabled; });
 }
 
-function rotateFrame(delta) {
-  if (IS_ANDROID || PLATFORM === 'browser') {
-    state.autoRotate = false;
-    state.rotation = (state.rotation + (Number(delta) || 0) + 360) % 360;
-    document.getElementById('btn-auto-rot').classList.remove('active');
-    sendProducerStatus();
-    if (state.stream) computeAutoRotation();
-  } else {
-    API.control({ action: 'rotate', delta: Number(delta) || 0 });
-    state.rotation = (state.rotation + (Number(delta) || 0) + 360) % 360;
-    showToast('Rotação solicitada ao celular');
-  }
-}
-
-function toggleAutoRotate() {
-  setAutoRotate(!state.autoRotate);
-}
-
+function toggleAutoRotate() { setAutoRotate(!state.autoRotate); }
 function setAutoRotate(value) {
   state.autoRotate = !!value;
   document.getElementById('btn-auto-rot').classList.toggle('active', state.autoRotate);
   if (IS_ANDROID || PLATFORM === 'browser') {
-    if (state.autoRotate) computeAutoRotation();
-    sendProducerStatus();
+    computeAutoRotation();
   } else {
     API.control({ action: 'auto_rotate', value: state.autoRotate });
   }
 }
 
-function toggleFlipH() {
-  setFlipH(!state.flipH);
-}
-
+function toggleFlipH() { setFlipH(!state.flipH); }
 function setFlipH(value) {
   state.flipH = !!value;
   document.getElementById('btn-flip-h').classList.toggle('active', state.flipH);
@@ -1573,10 +1254,7 @@ function setFlipH(value) {
   else API.control({ action: 'flip_h', value: state.flipH });
 }
 
-function toggleFlipV() {
-  setFlipV(!state.flipV);
-}
-
+function toggleFlipV() { setFlipV(!state.flipV); }
 function setFlipV(value) {
   state.flipV = !!value;
   document.getElementById('btn-flip-v').classList.toggle('active', state.flipV);
@@ -1593,7 +1271,7 @@ function toggleFit() {
 async function triggerAutoFocus() {
   if (IS_LINUX) {
     API.control({ action: 'autofocus' });
-    showToast('Foco automático solicitado');
+    showToast('Foco automático');
     return;
   }
   if (!state.stream) return;
@@ -1605,9 +1283,7 @@ async function triggerAutoFocus() {
       await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
     }
     showToast('Foco automático ajustado');
-  } catch (_) {
-    showToast('Foco não suportado neste dispositivo');
-  }
+  } catch (_) {}
 }
 
 function updateToggleUI() {
@@ -1619,419 +1295,137 @@ function updateToggleUI() {
   document.getElementById('btn-fit').classList.toggle('active', state.fitContain);
 }
 
-/* ----------------------------------------------------------------
-   Linux — cliente
-   ---------------------------------------------------------------- */
-
+/* Linux Client */
 function initLinux() {
-  setStatusUI('searching', 'Procurando celular...');
-  setNoSignal(true, 'Procurando o celular...', 'Ligue o Camcore no Android. A descoberta USB/Wi-Fi/IP é automática.', 'Aguardando dispositivo');
-
+  setStatusUI('searching', 'Procurando...');
   API.onStatus((s) => {
-    if (!s) return;
+    if (!s || state.sessionTerminated) return;
     setStatusUI(s.state === 'connected' ? 'connected' : (s.state === 'error' ? 'error' : 'searching'), s.text);
-    const chip = document.getElementById('no-signal-chip');
-    if (chip) chip.textContent = s.detail || s.text || 'Aguardando dispositivo';
-    if (s.state === 'connected') {
-      document.getElementById('connect-mode').textContent = (s.transport || '').toUpperCase() || 'Conectado';
-    }
   });
-
   API.onDevices((list) => renderDeviceList(list));
   API.onStats((stats) => updateStats(stats));
   API.onVirtualCam((vcam) => updateVirtualCam(vcam));
-  API.onProducerStatus((msg) => applyProducerStatus(msg));
-  API.onMedia((type, data) => handleLinuxMedia(type, data));
-  API.onAuto((value) => {
-    const el = document.getElementById('auto-connect');
-    if (el) el.checked = !!value;
+  API.onProducerStatus((msg) => {
+    if (msg && msg.type === 'shutdown_session') {
+      executeImmediateTerminate();
+      return;
+    }
+    applyProducerStatus(msg);
   });
+  API.onMedia((type, data) => {
+    if (state.sessionTerminated) return;
+    if (type === 1) drawRemoteVideo(new Uint8Array(data));
+    else if (type === 2) enqueueRemoteAudio(new Uint8Array(data));
+  });
+  API.onRemoteShutdown && API.onRemoteShutdown(() => executeImmediateTerminate());
 
-  API.getState().then((s) => applyLinuxState(s)).catch(() => {});
-
-  setInterval(() => {
-    API.getState().then((s) => {
-      if (!s) return;
-      if (s.localIps) updateLocalInfo(s.localIps, s.wsPort);
-      if (s.virtualCam) updateVirtualCam(s.virtualCam);
-    }).catch(() => {});
-  }, 4000);
-
-  API.getLocalInfo().then((info) => {
-    updateLocalInfo(info.ips, info.wsPort);
+  API.getState().then((s) => {
+    if (!s) return;
+    if (Array.isArray(s.devices)) renderDeviceList(s.devices);
+    if (s.virtualCam) updateVirtualCam(s.virtualCam);
   }).catch(() => {});
-
-  document.addEventListener('pointerdown', ensurePlaybackAudio, { passive: true });
-  setInterval(checkRemoteTimeout, 3000);
-}
-
-function applyLinuxState(s) {
-  if (!s) return;
-  if (s.status) setStatusUI(s.status.state === 'connected' ? 'connected' : (s.status.state === 'error' ? 'error' : 'searching'), s.status.text);
-  if (s.status && s.status.detail) {
-    const chip = document.getElementById('no-signal-chip');
-    if (chip) chip.textContent = s.status.detail;
-  }
-  if (Array.isArray(s.devices)) renderDeviceList(s.devices);
-  if (s.virtualCam) updateVirtualCam(s.virtualCam);
-  if (s.localIps) updateLocalInfo(s.localIps, s.wsPort);
-  if (s.status && s.status.transport) {
-    document.getElementById('connect-mode').textContent = s.status.transport.toUpperCase();
-  }
-  const auto = document.getElementById('auto-connect');
-  if (auto && typeof s.autoConnect === 'boolean') auto.checked = s.autoConnect;
-  if (s.active && s.active.producerStatus) applyProducerStatus(s.active.producerStatus);
-}
-
-function updateLocalInfo(ips, port) {
-  const el = document.getElementById('local-info');
-  if (!el) return;
-  const list = (ips || []).filter((ip) => ip.family === 'IPv4' && ip.address !== '127.0.0.1');
-  const text = list.length
-    ? 'Este PC: ' + list.map((ip) => ip.address).join('  •  ') + (port ? `  •  porta ${port}` : '')
-    : 'Este PC: sem rede IPv4 detectada';
-  el.textContent = text;
 }
 
 function renderDeviceList(list) {
   const container = document.getElementById('device-list');
   if (!container) return;
   container.innerHTML = '';
-  if (!Array.isArray(list) || list.length === 0) {
-    const empty = document.createElement('div');
-    empty.className = 'empty';
-    empty.textContent = 'Nenhum dispositivo ainda. Verifique se o app Android está aberto e na mesma rede, ou informe o IP abaixo.';
-    container.appendChild(empty);
-    return;
-  }
-  // Um mesmo celular pode aparecer como Wi-Fi e também como IP manual.
-  const seen = new Map();
-  for (const device of list) {
-    const key = `${device.ip}:${device.port || 8765}`;
-    const prev = seen.get(key);
-    if (!prev) {
-      seen.set(key, device);
-    } else if (prev.transport === 'manual' && device.transport !== 'manual') {
-      seen.set(key, device);
-    }
-  }
-  for (const device of seen.values()) {
+  if (!Array.isArray(list) || !list.length) return;
+  for (const d of list) {
     const btn = document.createElement('button');
     btn.className = 'device-item';
-    btn.type = 'button';
-    btn.onclick = () => connectDevice(device.id);
-
-    const main = document.createElement('div');
-    main.className = 'dev-main';
-    const name = document.createElement('div');
-    name.className = 'dev-name';
-    name.textContent = device.name || device.ip || 'Android';
-    const addr = document.createElement('div');
-    addr.className = 'dev-addr';
-    addr.textContent = `${device.ip}:${device.port || 8765}`;
-    main.appendChild(name);
-    main.appendChild(addr);
-
-    const side = document.createElement('div');
-    side.className = 'dev-side';
-    const badge = document.createElement('span');
-    const transport = (device.transport || 'manual').toLowerCase();
-    badge.className = 'badge ' + (transport === 'usb' ? 'usb' : transport === 'wifi' ? 'wifi' : 'manual');
-    badge.textContent = transport === 'usb' ? 'USB' : transport === 'wifi' ? 'Wi-Fi' : 'IP';
-    side.appendChild(badge);
-
-    btn.appendChild(main);
-    btn.appendChild(side);
+    btn.textContent = `${d.name || d.ip} (${d.transport || 'IP'})`;
+    btn.onclick = () => { closeAllPanels(); API.connect(d.id); };
     container.appendChild(btn);
   }
 }
 
-function connectDevice(id) {
-  if (!IS_LINUX) return;
-  closeAllPanels();
-  API.connect(id).then((res) => {
-    if (!res || res.ok === false) showToast((res && res.error) || 'Falha ao conectar');
-    else showToast('Conectando...');
-  }).catch((err) => showToast('Falha ao conectar: ' + err.message));
-}
-
 function connectCustomIP() {
-  if (!IS_LINUX) return;
-  const input = document.getElementById('custom-ip');
-  const value = input ? input.value.trim() : '';
-  if (!value) {
-    showToast('Informe um IPv4, IPv6 ou endereço ws://');
-    return;
-  }
-  const btn = document.getElementById('btn-custom-connect');
-  if (btn) { btn.disabled = true; btn.textContent = '...'; }
-  API.connectManual(value).then((res) => {
-    if (!res || res.ok === false) {
-      showToast((res && res.error) || 'Endereço inválido');
-      const hint = document.getElementById('manual-hint');
-      if (hint) hint.textContent = (res && res.error) || 'Não foi possível conectar.';
-    } else {
-      showToast('Conectando a ' + value);
-      closeAllPanels();
-    }
-  }).catch((err) => showToast('Erro: ' + err.message)).finally(() => {
-    if (btn) { btn.disabled = false; btn.textContent = 'Conectar'; }
-  });
+  const val = document.getElementById('custom-ip').value.trim();
+  if (val && IS_LINUX) { closeAllPanels(); API.connectManual(val); }
 }
 
-function refreshDevices() {
-  if (IS_LINUX) {
-    API.refresh();
-    showToast('Procurando dispositivos...');
-  }
-}
-
-function disconnectCurrent() {
-  if (IS_LINUX) {
-    API.disconnect();
-    showToast('Desconectado');
-  }
-}
-
-function setAutoConnect(value) {
-  if (IS_LINUX) API.setAutoConnect(!!value);
-}
-
-function handleLinuxMedia(type, data) {
-  if (!data) return;
-  let bytes;
-  try {
-    if (data instanceof Uint8Array) bytes = data;
-    else if (data instanceof ArrayBuffer) bytes = new Uint8Array(data);
-    else if (ArrayBuffer.isView(data)) bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-    else if (data && data.type === 'Buffer' && Array.isArray(data.data)) bytes = new Uint8Array(data.data);
-    else bytes = new Uint8Array(data);
-  } catch (_) {
-    return;
-  }
-
-  if (type === 1) {
-    drawRemoteVideo(bytes);
-  } else if (type === 2) {
-    enqueueRemoteAudio(bytes);
-  }
-}
+function refreshDevices() { if (IS_LINUX) API.refresh(); }
+function disconnectCurrent() { if (IS_LINUX) API.disconnect(); }
+function setAutoConnect(v) { if (IS_LINUX) API.setAutoConnect(!!v); }
 
 function drawRemoteVideo(bytes) {
-  if (state.remoteDecoding >= 3) {
-    if (API && API.ackFrame) API.ackFrame();
-    return;
-  }
+  if (state.remoteDecoding >= 3) { if (API.ackFrame) API.ackFrame(); return; }
   state.remoteDecoding++;
-  const blob = new Blob([bytes], { type: 'image/jpeg' });
-  createImageBitmap(blob).then((bitmap) => {
-    try {
-      if (remoteCanvas.width !== bitmap.width || remoteCanvas.height !== bitmap.height) {
-        remoteCanvas.width = bitmap.width;
-        remoteCanvas.height = bitmap.height;
-      }
-      remoteCtx.drawImage(bitmap, 0, 0);
-      bitmap.close();
-      state.lastRemoteFrameAt = Date.now();
-      setNoSignal(false);
-    } catch (_) {
-    } finally {
-      state.remoteDecoding = Math.max(0, state.remoteDecoding - 1);
-      if (API && API.ackFrame) API.ackFrame();
+  createImageBitmap(new Blob([bytes], { type: 'image/jpeg' })).then((bitmap) => {
+    if (remoteCanvas.width !== bitmap.width || remoteCanvas.height !== bitmap.height) {
+      remoteCanvas.width = bitmap.width;
+      remoteCanvas.height = bitmap.height;
     }
-  }).catch(() => {
-    state.remoteDecoding = Math.max(0, state.remoteDecoding - 1);
-    if (API && API.ackFrame) API.ackFrame();
-  });
-}
-
-function checkRemoteTimeout() {
-  if (!IS_LINUX) return;
-  if (!state.lastRemoteFrameAt) return;
-  const age = Date.now() - state.lastRemoteFrameAt;
-  if (age > 4000) {
-    setNoSignal(true, 'Sem vídeo do celular', 'A conexão pode estar ativa, mas a câmera do Android ainda não está transmitindo.', 'Aguardando câmera');
-  }
+    const aspect = bitmap.width / bitmap.height;
+    if (IS_LINUX && API && API.setStreamAspect && Math.abs(aspect - lastSentStreamAspect) > 0.05) {
+      lastSentStreamAspect = aspect;
+      API.setStreamAspect(aspect);
+    }
+    updateDockLayout();
+    remoteCtx.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    setNoSignal(false);
+    state.remoteDecoding--;
+    if (API.ackFrame) API.ackFrame();
+  }).catch(() => { state.remoteDecoding--; });
 }
 
 function applyProducerStatus(msg) {
-  if (!msg || typeof msg !== 'object') return;
-  state.producerStatus = msg;
-
-  if (msg.resolution && resMap[msg.resolution]) {
-    state.resolution = msg.resolution;
-    const res = document.getElementById('res-select');
-    if (res) res.value = msg.resolution;
-    try { localStorage.setItem('camcore_resolution', msg.resolution); } catch (_) {}
-  }
-  if (msg.fps) {
-    state.fps = Number(msg.fps) || state.fps;
-    const fps = document.getElementById('fps-select');
-    if (fps && String(state.fps) !== fps.value) {
-      const option = Array.from(fps.options).find((o) => Number(o.value) === state.fps);
-      if (option) fps.value = String(state.fps);
-    }
-  }
+  if (!msg) return;
   if (typeof msg.videoEnabled === 'boolean') state.videoEnabled = msg.videoEnabled;
   if (typeof msg.audioEnabled === 'boolean') state.audioEnabled = msg.audioEnabled;
-  if (typeof msg.rotation === 'number') state.rotation = msg.rotation;
-  if (typeof msg.autoRotate === 'boolean') state.autoRotate = msg.autoRotate;
-  if (typeof msg.flipH === 'boolean') state.flipH = msg.flipH;
-  if (typeof msg.flipV === 'boolean') state.flipV = msg.flipV;
-  if (typeof msg.fitContain === 'boolean') {
-    state.fitContain = msg.fitContain;
-    remoteCanvas.classList.toggle('fit-contain', state.fitContain);
-  }
-  if (msg.cameraReady === false) {
-    setStatusUI('searching', 'Conectado • aguardando câmera');
-    setNoSignal(true, 'Celular conectado', msg.cameraError || 'Aguardando permissão da câmera no Android.', 'Câmera ainda não iniciou');
-  }
-  if (typeof msg.cameraReady === 'boolean' && msg.cameraReady) {
-    setNoSignal(false);
-  }
   setPaused(msg.videoEnabled === false);
   updateToggleUI();
 }
 
 function updateStats(stats) {
   if (!stats) return;
-  state.stats = stats;
   const resEl = document.getElementById('stats-res');
   const lineEl = document.getElementById('stats-line');
-  if (resEl) {
-    if (stats.width && stats.height) resEl.textContent = `${stats.width}×${stats.height}`;
-    else resEl.textContent = '—';
-  }
-  if (lineEl) {
-    if (stats.fps > 0) {
-      lineEl.textContent = `${stats.fps.toFixed(1)} fps • ${stats.kbps.toLocaleString('pt-BR')} kbps de vídeo • ${stats.audioKbps.toLocaleString('pt-BR')} kbps de áudio`;
-    } else {
-      lineEl.textContent = stats.videoEnabled ? 'Conectado, aguardando quadros...' : 'Nenhum vídeo recebido.';
-    }
-  }
+  if (resEl && stats.width) resEl.textContent = `${stats.width}×${stats.height}`;
+  if (lineEl && stats.fps > 0) lineEl.textContent = `${stats.fps.toFixed(1)} fps • ${stats.kbps} kbps`;
 }
 
 function updateVirtualCam(vcam) {
   if (!vcam) return;
-  state.virtualCam = vcam;
   const stateEl = document.getElementById('vcam-state');
-  const msgEl = document.getElementById('vcam-msg');
-  const btn = document.getElementById('vcam-btn');
-  if (stateEl) {
-    stateEl.textContent = vcam.running ? 'Ativa' : (vcam.available ? 'Disponível' : 'Indisponível');
-    stateEl.style.color = vcam.running || vcam.available ? 'var(--success)' : 'var(--warning)';
-  }
-  if (msgEl) msgEl.textContent = `${vcam.device || '/dev/video10'} — ${vcam.message || ''}`;
-  if (btn) {
-    btn.textContent = vcam.available ? 'Câmera virtual pronta' : 'Ativar câmera virtual';
-    btn.disabled = !!vcam.available;
-  }
+  if (stateEl) stateEl.textContent = vcam.running ? 'Ativa' : (vcam.available ? 'Pronta' : 'Inativa');
 }
 
-async function enableVirtualCam() {
-  if (!IS_LINUX) return;
-  showToast('Solicitando câmera virtual...');
-  try {
-    const res = await API.enableVirtualCam();
-    if (res && res.ok) showToast('Câmera virtual disponível');
-    else showToast((res && res.message) || 'Não foi possível ativar a câmera virtual');
-    if (res) updateVirtualCam(res);
-  } catch (err) {
-    showToast('Erro: ' + err.message);
-  }
-}
+function enableVirtualCam() { if (IS_LINUX) API.enableVirtualCam(); }
 
-/* ----------------------------------------------------------------
-   Áudio de reprodução (Linux)
-   ---------------------------------------------------------------- */
-
-function ensurePlaybackAudio() {
-  if (!IS_LINUX) return null;
+function enqueueRemoteAudio(bytes) {
+  if (!bytes || bytes.byteLength < 2) return;
   if (!state.audioCtx) {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return null;
-    try {
-      state.audioCtx = new AudioCtx({ sampleRate: 48000, latencyHint: 'interactive' });
-    } catch (_) {
-      try { state.audioCtx = new AudioCtx(); } catch (_2) { return null; }
-    }
+    state.audioCtx = new AudioCtx({ sampleRate: 48000 });
     state.audioGain = state.audioCtx.createGain();
     state.audioGain.gain.value = state.muted ? 0 : state.volume / 100;
     state.audioGain.connect(state.audioCtx.destination);
   }
-  if (state.audioCtx.state === 'suspended') state.audioCtx.resume().catch(() => {});
-  return state.audioCtx;
-}
-
-function enqueueRemoteAudio(bytes) {
-  if (!bytes || bytes.byteLength < 2) return;
-  const ctx = ensurePlaybackAudio();
-  if (!ctx || !state.audioGain) return;
-
-  // PCM 16-bit little-endian, mono, 48 kHz.
-  const aligned = (bytes.byteOffset % 2 === 0) ? bytes : bytes.slice();
-  const int16 = new Int16Array(aligned.buffer, aligned.byteOffset, aligned.byteLength >> 1);
-  const buffer = ctx.createBuffer(1, int16.length, 48000);
-  const channel = buffer.getChannelData(0);
-  for (let i = 0; i < int16.length; i++) channel[i] = int16[i] / 32768;
-
-  const source = ctx.createBufferSource();
-  source.buffer = buffer;
-  source.connect(state.audioGain);
-
-  const now = ctx.currentTime;
+  const int16 = new Int16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength >> 1);
+  const buffer = state.audioCtx.createBuffer(1, int16.length, 48000);
+  const ch = buffer.getChannelData(0);
+  for (let i = 0; i < int16.length; i++) ch[i] = int16[i] / 32768;
+  const src = state.audioCtx.createBufferSource();
+  src.buffer = buffer;
+  src.connect(state.audioGain);
+  const now = state.audioCtx.currentTime;
   if (state.nextAudioTime < now + 0.03) state.nextAudioTime = now + 0.08;
-  if (state.nextAudioTime > now + 0.8) state.nextAudioTime = now + 0.08;
-  try {
-    source.start(state.nextAudioTime);
-    state.nextAudioTime += buffer.duration;
-  } catch (_) {}
+  src.start(state.nextAudioTime);
+  state.nextAudioTime += buffer.duration;
 }
 
-function setVolume(value) {
-  state.volume = Math.max(0, Math.min(100, Number(value) || 0));
-  const label = document.getElementById('volume-val');
-  if (label) label.textContent = state.volume + '%';
+function setVolume(v) {
+  state.volume = Number(v) || 0;
+  document.getElementById('volume-val').textContent = state.volume + '%';
   if (state.audioGain) state.audioGain.gain.value = state.muted ? 0 : state.volume / 100;
 }
 
 function toggleMute() {
   state.muted = !state.muted;
-  const btn = document.getElementById('mute-btn');
-  if (btn) {
-    btn.textContent = state.muted ? 'Ativar som' : 'Mudo';
-    btn.classList.toggle('primary', state.muted);
-  }
   if (state.audioGain) state.audioGain.gain.value = state.muted ? 0 : state.volume / 100;
-}
-
-/* ----------------------------------------------------------------
-   Ações do sistema
-   ---------------------------------------------------------------- */
-
-function openExternal(url) {
-  closeAllPanels();
-  if (IS_LINUX && API.openExternal) {
-    API.openExternal(url);
-  } else if (IS_ANDROID && window.AndroidCamcoreBridge && window.AndroidCamcoreBridge.openExternal) {
-    try { window.AndroidCamcoreBridge.openExternal(url); } catch (_) {}
-  } else {
-    window.open(url, '_blank', 'noopener,noreferrer');
-  }
-}
-
-function closeApplication() {
-  if (state.isClosing) return;
-  state.isClosing = true;
-  if (state.stream) state.stream.getTracks().forEach((track) => { try { track.stop(); } catch (_) {} });
-  if (state.producerWs) { try { state.producerWs.close(); } catch (_) {} }
-  if (IS_LINUX && API.closeApp) {
-    API.closeApp();
-  } else if (IS_ANDROID && window.AndroidCamcoreBridge && window.AndroidCamcoreBridge.exitAppCompletely) {
-    try { window.AndroidCamcoreBridge.exitAppCompletely(); } catch (_) {}
-  } else {
-    window.close();
-  }
 }
 </script>
 </body>

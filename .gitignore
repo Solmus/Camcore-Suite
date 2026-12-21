@@ -37,6 +37,13 @@ android-server/gradle/wrapper/gradle-8.7/
 build/
 *.log
 
+# Build do Rust (Cargo) - regeneravel com `cargo build --release`
+rust/target/
+
+# Binarios de release sem extensao e fontes empacotadas
+dist/**/*_src.tar.gz
+dist/**/server/camcore_server_V[0-9]*
+
 # ---------------------------------------------------------------------------
 # Binarios de release grandes
 # Vao como assets da GitHub Release (v1.10), nao no historico do Git.

@@ -502,8 +502,11 @@ class MainActivity : AppCompatActivity() {
                 put("codec", "h264")
                 put("videoEnabled", cfg.videoEnabled)
                 put("audioEnabled", cfg.audioEnabled)
-                put("resolution", cfg.resolution)
-                put("fps", cfg.fps)
+                put("resolution", st.optString("resolution", cfg.resolution))
+                put("fps", st.optInt("fps", cfg.fps))
+                put("requestedResolution", cfg.resolution)
+                put("requestedFps", cfg.fps)
+                put("deviceName", android.os.Build.MODEL ?: "Android")
                 put("facing", cfg.facing)
                 put("width", st.optInt("width", 0))
                 put("height", st.optInt("height", 0))
@@ -723,7 +726,17 @@ class MainActivity : AppCompatActivity() {
                 notifyConsumers()
             } else {
                 synchronized(consumers) { consumers.add(conn) }
-                // Envia o estado nativo atual imediatamente ao novo consumidor.
+                // Identifica/emparelha com o cliente e envia o estado atual
+                // (incluindo resolução e FPS reais do smartphone).
+                val hello = JSONObject().apply {
+                    put("type", "server_hello")
+                    put("app", "Camcore Server")
+                    put("protocol", 2)
+                    put("version", "1.14")
+                    put("deviceName", android.os.Build.MODEL ?: "Android")
+                    put("producerConnected", producer?.isOpen == true)
+                }
+                try { conn.send(hello.toString()) } catch (_: Exception) {}
                 val json = buildNativeStatusJson()
                 if (json != null) { try { conn.send(json) } catch (_: Exception) {} }
                 notifyConsumers()

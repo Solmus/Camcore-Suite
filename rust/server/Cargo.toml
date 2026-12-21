@@ -1,0 +1,17 @@
+[package]
+name = "camcore-server"
+version = "1.14.0"
+edition = "2021"
+description = "Camcore Server V1.14 - Rust (WebSocket + descoberta UDP) com captura V4L2/ffmpeg"
+license = "MIT"
+
+[[bin]]
+name = "camcore-server"
+path = "src/main.rs"
+
+[dependencies]
+tokio = { version = "1.54", features = ["full"] }
+futures-util = { version = "0.3.34", default-features = false, features = ["std", "sink"] }
+serde_json = "1.0"
+socket2 = "0.6"
+axum = { version = "0.8", features = ["ws"] }

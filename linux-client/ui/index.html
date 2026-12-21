@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#090d16">
-<title>Camcore Client V1.12</title>
+<title>Camcore Client V1.13</title>
 <link rel="icon" type="image/svg+xml" href="logo.svg">
 <style>
   :root {
@@ -389,7 +389,7 @@
         <img src="logo.svg" alt="Camcore Logo">
         <div class="about-meta">
           <strong>Camcore Suite</strong>
-          <span>Versão 1.12 • Linux Client &amp; Android Server</span>
+          <span>Versão 1.13 • Linux Client &amp; Android Server</span>
         </div>
       </div>
       <p>Solução de transmissão de câmera e áudio em baixa latência do smartphone Android para o desktop Linux via cabo USB (ADB) ou rede Wi-Fi local.</p>
@@ -476,7 +476,7 @@
   <!-- Painel Engrenagem (Configurações com Contribuir, Reportar, Sobre, Leia-me) -->
   <div id="gear-panel" class="floating-panel" onclick="event.stopPropagation()">
     <div class="panel-header">
-      <span>Configurações • Camcore V1.12</span>
+      <span>Configurações • Camcore V1.13</span>
     </div>
 
     <div class="gear-box" id="linux-only">
@@ -513,7 +513,7 @@
 
     <div class="gear-link-item" onclick="openModal('about-modal-backdrop')">
       <span>Sobre</span>
-      <span class="gear-badge">V1.12</span>
+      <span class="gear-badge">V1.13</span>
     </div>
 
     <div class="gear-link-item" onclick="openModal('readme-modal-backdrop')">
@@ -701,10 +701,23 @@ window.camcoreRemoteShutdown = () => {
   executeImmediateTerminate();
 };
 
+function ensureFpsOption(fps) {
+  const fpsEl = document.getElementById('fps-select');
+  if (!fpsEl) return;
+  const value = String(fps);
+  if (!Array.from(fpsEl.options).some((opt) => opt.value === value)) {
+    const opt = document.createElement('option');
+    opt.value = value;
+    opt.textContent = value;
+    fpsEl.appendChild(opt);
+  }
+}
+
 function syncSelectors() {
   const res = document.getElementById('res-select');
   const fps = document.getElementById('fps-select');
   if (res) res.value = state.resolution;
+  ensureFpsOption(state.fps);
   if (fps) fps.value = String(state.fps);
 }
 
@@ -1377,10 +1390,35 @@ function drawRemoteVideo(bytes) {
   }).catch(() => { state.remoteDecoding--; });
 }
 
+function inferResolutionLabel(width, height) {
+  const maxSide = Math.max(Number(width) || 0, Number(height) || 0);
+  if (maxSide >= 3000) return '4k';
+  if (maxSide >= 1600) return '1080p';
+  if (maxSide >= 1000) return '720p';
+  if (maxSide > 0) return '480p';
+  return '';
+}
+
 function applyProducerStatus(msg) {
   if (!msg) return;
   if (typeof msg.videoEnabled === 'boolean') state.videoEnabled = msg.videoEnabled;
   if (typeof msg.audioEnabled === 'boolean') state.audioEnabled = msg.audioEnabled;
+  // Sincroniza a resolução e o FPS do PC com os valores atuais do servidor
+  // (smartphone). Mudanças no celular chegam por aqui; mudanças no PC são
+  // enviadas como controle e o servidor devolve o estado efetivo.
+  const nextResolution = resMap[msg.resolution]
+    ? msg.resolution
+    : inferResolutionLabel(msg.width, msg.height);
+  if (nextResolution && resMap[nextResolution] && nextResolution !== state.resolution) {
+    state.resolution = nextResolution;
+    localStorage.setItem('camcore_resolution', state.resolution);
+  }
+  const nextFps = parseInt(msg.fps, 10);
+  if (Number.isFinite(nextFps) && nextFps > 0 && nextFps !== state.fps) {
+    state.fps = Math.min(60, Math.max(1, nextFps));
+    localStorage.setItem('camcore_fps', String(state.fps));
+  }
+  syncSelectors();
   setPaused(msg.videoEnabled === false);
   updateToggleUI();
 }

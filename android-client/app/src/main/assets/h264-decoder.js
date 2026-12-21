@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * Camcore Client V1.12 - decodificador H.264 (Annex-B) via WebCodecs.
+ * Camcore Client V1.13 - decodificador H.264 (Annex-B) via WebCodecs.
  *
  * O servidor Android V1.12 envia cada access unit H.264 em Annex-B no binário
  * tipo 3, com SPS/PPS anexados antes de cada IDR. Este módulo separa os NALs,

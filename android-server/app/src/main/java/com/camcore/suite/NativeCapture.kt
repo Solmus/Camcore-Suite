@@ -80,6 +80,7 @@ class NativeCapture(
     @Volatile private var streamRotation = 0
     @Volatile private var streamLandscape = false
     @Volatile private var streamFps = 30
+    @Volatile private var streamResolution = "720p"
     @Volatile private var streamCodec = "h264"
     @Volatile private var framesSent = 0L
     @Volatile private var lastFrameAt = 0L
@@ -125,6 +126,7 @@ class NativeCapture(
     private var texBuffer: java.nio.FloatBuffer? = null
     private var texMatrixLogged = false
     private var lastOrientationCheckAt = 0L
+    private var aeFpsRange: android.util.Range<Int>? = null
 
     private var audioThread: AudioThread? = null
     private val statusLock = Any()
@@ -325,7 +327,9 @@ class NativeCapture(
             put("error", lastError)
             put("videoEnabled", config.videoEnabled)
             put("audioEnabled", config.audioEnabled)
-            put("resolution", config.resolution)
+            put("resolution", streamResolution)
+            put("requestedResolution", config.resolution)
+            put("requestedFps", config.fps)
             put("facing", config.facing)
         }
     }
@@ -402,6 +406,54 @@ class NativeCapture(
         }
     }
 
+    // Rotulo padronizado da resolucao realmente capturada/entregue pelo aparelho.
+    private fun resolutionLabelFor(size: Size): String {
+        val maxSide = maxOf(size.width, size.height)
+        return when {
+            maxSide >= 3000 -> "4k"
+            maxSide >= 1600 -> "1080p"
+            maxSide >= 1000 -> "720p"
+            else -> "480p"
+        }
+    }
+
+    // Reconhece o FPS efetivamente suportado pela camera do smartphone.
+    // Retorna o FPS real e a faixa AE compativel para o CaptureRequest.
+    private fun resolveFpsRange(
+        chars: CameraCharacteristics,
+        requested: Int
+    ): Pair<Int, android.util.Range<Int>?> {
+        val wanted = requested.coerceIn(1, 60)
+        val ranges = try {
+            chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)?.toList()
+        } catch (_: Exception) {
+            null
+        }
+        if (ranges.isNullOrEmpty()) return Pair(wanted, null)
+        var best: android.util.Range<Int>? = null
+        var bestScore = Int.MAX_VALUE
+        for (range in ranges) {
+            val lower = range.lower
+            val upper = range.upper
+            if (lower <= 0 || upper <= 0) continue
+            val contains = wanted in lower..upper
+            val score = Math.abs(upper - wanted) * 10 +
+                (if (contains) 0 else 1000) +
+                (upper - lower)
+            if (score < bestScore) {
+                bestScore = score
+                best = range
+            }
+        }
+        val range = best ?: return Pair(wanted, null)
+        val effective = when {
+            wanted < range.lower -> range.upper
+            wanted > range.upper -> range.upper
+            else -> wanted
+        }.coerceIn(1, 60)
+        return Pair(effective, range)
+    }
+
     private fun findCameraId(facing: String): String? {
         val wantFront = facing == "user"
         val ids = try { cameraManager.cameraIdList } catch (_: Exception) { emptyArray() }
@@ -464,17 +516,22 @@ class NativeCapture(
         val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
         val desired = desiredSizeFor(cfg.resolution)
         captureSize = if (map != null) chooseCaptureSize(map, desired) else desired
+        val capW = maxOf(captureSize.width, captureSize.height)
+        val capH = minOf(captureSize.width, captureSize.height)
+        val (effectiveFps, fpsRange) = resolveFpsRange(chars, cfg.fps)
+        aeFpsRange = fpsRange
         val displayRotation = effectiveDisplayRotation(cfg)
         val rotation = manualRotationFor(lensFacing, displayRotation)
         val landscape = displayRotation == 90 || displayRotation == 270
-        // O encoder (e o SurfaceTexture de entrada) usa o tamanho já orientado.
-        targetSize = if (landscape) desired else Size(desired.height, desired.width)
-        Log.d(TAG, "startVideo gen=$gen facing=${cfg.facing} sensor=$sensorOrientation display=$displayRotation rotation=$rotation capture=${captureSize.width}x${captureSize.height} target=${targetSize.width}x${targetSize.height} preview=${previewSurface != null}")
+        // O encoder usa o tamanho já orientado e a resolução real da câmera.
+        targetSize = if (landscape) Size(capW, capH) else Size(capH, capW)
+        Log.d(TAG, "startVideo gen=$gen facing=${cfg.facing} sensor=$sensorOrientation display=$displayRotation rotation=$rotation capture=${captureSize.width}x${captureSize.height} target=${targetSize.width}x${targetSize.height} fps=$effectiveFps range=$fpsRange preview=${previewSurface != null}")
         streamWidth = targetSize.width
         streamHeight = targetSize.height
         streamRotation = rotation
         streamLandscape = landscape
-        streamFps = cfg.fps
+        streamFps = effectiveFps
+        streamResolution = resolutionLabelFor(targetSize)
         configBytes = ByteArray(0)
 
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) !=
@@ -485,12 +542,12 @@ class NativeCapture(
         }
 
         // 1) Cria e configura o encoder H.264.
-        val bitrate = calculateBitrate(targetSize.width, targetSize.height, cfg.fps)
+        val bitrate = calculateBitrate(targetSize.width, targetSize.height, effectiveFps)
         val caps = probeEncoderCaps()
-        var codec = configureEncoder(gen, targetSize, cfg.fps, bitrate, caps, caps.highProfile)
+        var codec = configureEncoder(gen, targetSize, effectiveFps, bitrate, caps, caps.highProfile)
         if (codec == null && caps.highProfile) {
             // Fallback para Baseline caso o encoder do aparelho rejeite High.
-            codec = configureEncoder(gen, targetSize, cfg.fps, bitrate, caps, false)
+            codec = configureEncoder(gen, targetSize, effectiveFps, bitrate, caps, false)
         }
         if (codec == null) {
             lastError = lastEncoderError.ifEmpty { "Falha ao configurar H.264" }
@@ -716,9 +773,10 @@ class NativeCapture(
                                 reqBuilder.set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO)
                                 reqBuilder.set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE, CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF)
                             } catch (_: Exception) {}
-                            val fps = cfg.fps.coerceIn(1, 60)
+                            val fps = streamFps.coerceIn(1, 60)
                             try {
-                                reqBuilder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, android.util.Range(fps, fps))
+                                val range = aeFpsRange ?: android.util.Range(fps, fps)
+                                reqBuilder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, range)
                             } catch (_: Exception) {}
                             session.setRepeatingRequest(reqBuilder.build(), null, captureHandler)
                             videoReady = true
@@ -793,10 +851,12 @@ class NativeCapture(
                 }
             }
             val rotation = streamRotation
+            val capW = maxOf(captureSize.width, captureSize.height)
+            val capH = minOf(captureSize.width, captureSize.height)
             val srcAspect = if (streamLandscape) {
-                captureSize.width.toFloat() / captureSize.height.toFloat()
+                capW.toFloat() / capH.toFloat()
             } else {
-                captureSize.height.toFloat() / captureSize.width.toFloat()
+                capH.toFloat() / capW.toFloat()
             }
 
             val mvp = computeMvp(rotation, cfg)
