@@ -16,6 +16,10 @@ Data: 2026-12-21
 - `rust/server`: servidor headless em Rust com WebSocket `8765`, descoberta UDP
   `8766`, captura V4L2 (`/dev/video0`) ou `testsrc2`, H.264 Annex-B e áudio PCM
   48 kHz mono via `ffmpeg`, compatível com o protocolo Camcore v2.
+- `rust/client/src/controller.rs` / `main.rs`: a janela se ajusta
+  automaticamente à proporção do stream recebido em cada nova conexão
+  (retrato ou paisagem), preservando a proporção do vídeo sem bordas laterais;
+  limite mínimo reduzido para acomodar janelas verticais.
 
 ### Empacotamento
 - `tools/package-v1.14.sh`: gera `dist/V1.14/client` e `dist/V1.14/server` com
@@ -79,5 +83,7 @@ cd android-server
   (mesma chave da V1.13).
 - Payload embutido nos instaladores `.sh` com SHA-256 idêntico ao AppImage do
   cliente e ao binário do servidor; templates validados com `bash -n`.
+- Autoajuste de janela validado com smartphone conectado em modo retrato:
+  stream 720x1280 resultou em janela de conteúdo 518x920 (mesma proporção 9:16).
 - `rust/target/` e binários de release sem extensão não são versionados
   (`.gitignore`); os artefatos finais ficam anexados à GitHub Release `v1.14`.

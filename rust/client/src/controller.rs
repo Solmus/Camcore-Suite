@@ -160,6 +160,7 @@ pub struct Controller {
     preview_synced: bool,
     last_video_size: Option<(u32, u32)>,
     pending_video: i32,
+    window_fit_token: u64,
 
     frame_stats: FrameStats,
     current_stream_aspect: f64,
@@ -280,6 +281,7 @@ impl Controller {
             preview_synced: false,
             last_video_size: None,
             pending_video: 0,
+            window_fit_token: 0,
             frame_stats: FrameStats {
                 video_frames: 0,
                 audio_chunks: 0,
@@ -1707,9 +1709,17 @@ impl Controller {
         if !ratio.is_finite() || ratio <= 0.0 {
             return;
         }
+        let active_token = self.active.as_ref().map(|a| a.token).unwrap_or(0);
+        let new_connection = active_token != 0 && self.window_fit_token != active_token;
         let next_orientation = if ratio >= 1.0 { "landscape" } else { "portrait" };
-        if next_orientation != self.last_orientation || (ratio - self.current_stream_aspect).abs() > 0.05 {
+        if new_connection
+            || next_orientation != self.last_orientation
+            || (ratio - self.current_stream_aspect).abs() > 0.05
+        {
             self.adapt_window_to_stream_aspect(ratio);
+            if active_token != 0 {
+                self.window_fit_token = active_token;
+            }
         }
     }
 

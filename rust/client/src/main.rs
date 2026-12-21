@@ -63,7 +63,7 @@ fn main() {
             )
             .title(net::APP_NAME)
             .inner_size(1120.0, 700.0)
-            .min_inner_size(820.0, 560.0)
+            .min_inner_size(340.0, 300.0)
             .center()
             .build()
             .map_err(|e| format!("não foi possível abrir a janela: {e}"))?;

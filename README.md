@@ -22,6 +22,7 @@ Também é possível usar o **Camcore Server V1.14 para Linux** (Rust, headless)
 - **Cliente Linux em Rust (Tauri 2 + WebKitGTK)**, sem Electron/Node: binário nativo menor e a mesma interface HTML/CSS/JS original, com a ponte `window.electronAPI` sobre WebSocket local autenticado.
 - **Servidor Linux em Rust**: WebSocket 8765, descoberta UDP 8766, captura V4L2 (ou `testsrc2`) em H.264 Annex-B e áudio PCM 48 kHz via `ffmpeg`.
 - **Servidor Android V1.14 (APK)**: captura nativa Camera2/MediaCodec, assinado com a mesma chave da V1.13.
+- **Janela autoajustável**: ao conectar, a janela do cliente se ajusta automaticamente à proporção do vídeo recebido (retrato ou paisagem), sem deixar bordas pretas laterais.
 - Mantém descoberta automática, USB via ADB, reconexão, câmera virtual `v4l2loopback`, preview H.264 -> MJPEG, estatísticas e todos os controles (resolução, FPS, câmera, vídeo, microfone, rotação, flip, fit, autofoco).
 
 ## Instaladores (V1.14)
