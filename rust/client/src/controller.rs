@@ -1,3 +1,4 @@
+use crate::audio::AudioPlayer;
 use crate::bridge::{BridgeRequest, BridgeShared};
 use crate::ffmpeg::{self, FfmpegEvent};
 use crate::net::*;
@@ -6,6 +7,7 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::net::UdpSocket;
@@ -112,9 +114,7 @@ impl VirtualCam {
 
 struct FrameStats {
     video_frames: u64,
-    audio_chunks: u64,
     bytes: u64,
-    audio_bytes: u64,
     width: u32,
     height: u32,
     last_at: u64,
@@ -122,6 +122,9 @@ struct FrameStats {
 
 pub struct Controller {
     bridge: Arc<BridgeShared>,
+    audio: AudioPlayer,
+    audio_bytes: Arc<AtomicU64>,
+    active_token: Arc<AtomicU64>,
     event_tx: mpsc::UnboundedSender<AppEvent>,
     ffmpeg_tx: mpsc::UnboundedSender<FfmpegEvent>,
     udp: Arc<UdpSocket>,
@@ -166,6 +169,7 @@ impl Controller {
         bridge: Arc<BridgeShared>,
         event_tx: mpsc::UnboundedSender<AppEvent>,
         ffmpeg_tx: mpsc::UnboundedSender<FfmpegEvent>,
+        audio: AudioPlayer,
     ) -> Self {
         let settings = load_settings();
         let locked_target = settings.last_target.as_ref().and_then(|t| {
@@ -222,6 +226,9 @@ impl Controller {
 
         let mut ctrl = Controller {
             bridge,
+            audio,
+            audio_bytes: Arc::new(AtomicU64::new(0)),
+            active_token: Arc::new(AtomicU64::new(0)),
             event_tx: event_tx.clone(),
             ffmpeg_tx,
             udp,
@@ -273,9 +280,7 @@ impl Controller {
             pending_video: 0,
             frame_stats: FrameStats {
                 video_frames: 0,
-                audio_chunks: 0,
                 bytes: 0,
-                audio_bytes: 0,
                 width: 0,
                 height: 0,
                 last_at: now_ms(),
@@ -855,8 +860,20 @@ impl Controller {
         });
         let url = target_url(&device);
         let ev_tx = self.event_tx.clone();
+        let audio = self.audio.clone();
+        let audio_bytes = self.audio_bytes.clone();
+        let active_token = self.active_token.clone();
         tokio::spawn(async move {
-            ws_task(token, url, out_rx, ev_tx).await;
+            ws_task(
+                token,
+                url,
+                out_rx,
+                ev_tx,
+                audio,
+                audio_bytes,
+                active_token,
+            )
+            .await;
         });
     }
 
@@ -874,6 +891,7 @@ impl Controller {
         self.reconnect_attempts = 0;
         self.locked_target = Some(target.clone());
         self.last_video_size = None;
+        self.active_token.store(token, Ordering::Release);
         let connected_at = now_ms();
         self.active = Some(Active {
             token,
@@ -1007,6 +1025,7 @@ impl Controller {
             }
             self.schedule_reconnect(device);
         } else if was_active {
+            self.active_token.store(0, Ordering::Release);
             let target = self.active.take().map(|a| a.target).unwrap_or_else(|| Device {
                 id: "unknown".into(),
                 name: String::new(),
@@ -1174,6 +1193,7 @@ impl Controller {
         self.next_reconnect_token += 1;
         self.connecting = None;
         self.active = None;
+        self.active_token.store(0, Ordering::Release);
         self.stop_virtual_cam().await;
         self.stop_preview();
         if !silent {
@@ -1408,10 +1428,11 @@ impl Controller {
                 }
             }
             MEDIA_AUDIO => {
-                self.frame_stats.audio_chunks += 1;
-                self.frame_stats.audio_bytes += payload.len() as u64;
-                self.frame_stats.bytes += payload.len() as u64;
-                self.bridge.send_media(MEDIA_AUDIO, payload).await;
+                // Fallback: o caminho normal já entrega o áudio direto do
+                // ws_task ao player, sem disputar a fila de vídeo do controlador.
+                self.audio_bytes
+                    .fetch_add(payload.len() as u64, Ordering::Relaxed);
+                self.audio.enqueue_pcm(payload);
             }
             _ => {}
         }
@@ -1597,8 +1618,10 @@ impl Controller {
         let now = now_ms();
         let elapsed = ((now.saturating_sub(self.frame_stats.last_at)) as f64 / 1000.0).max(0.001);
         let fps = (((self.frame_stats.video_frames as f64) / elapsed) * 10.0).round() / 10.0;
-        let kbps = ((self.frame_stats.bytes as f64 * 8.0) / elapsed / 1000.0).round();
-        let audio_kbps = ((self.frame_stats.audio_bytes as f64 * 8.0) / elapsed / 1000.0).round();
+        let audio_bytes = self.audio_bytes.swap(0, Ordering::Relaxed);
+        let total_bytes = self.frame_stats.bytes + audio_bytes;
+        let kbps = ((total_bytes as f64 * 8.0) / elapsed / 1000.0).round();
+        let audio_kbps = ((audio_bytes as f64 * 8.0) / elapsed / 1000.0).round();
         let stats = json!({
             "fps": fps,
             "kbps": kbps,
@@ -1609,9 +1632,7 @@ impl Controller {
         });
         self.bridge.send_event("camcore:stats", vec![stats]).await;
         self.frame_stats.video_frames = 0;
-        self.frame_stats.audio_chunks = 0;
         self.frame_stats.bytes = 0;
-        self.frame_stats.audio_bytes = 0;
         self.frame_stats.last_at = now;
     }
 
@@ -1981,6 +2002,7 @@ impl Controller {
         self.next_reconnect_token += 1;
         self.connecting = None;
         self.active = None;
+        self.active_token.store(0, Ordering::Release);
         self.stop_virtual_cam().await;
         self.stop_preview();
         self.remove_all_forwards();
@@ -1992,6 +2014,9 @@ async fn ws_task(
     url: String,
     mut out_rx: mpsc::UnboundedReceiver<TMsg>,
     ev_tx: mpsc::UnboundedSender<AppEvent>,
+    audio: AudioPlayer,
+    audio_bytes: Arc<AtomicU64>,
+    active_token: Arc<AtomicU64>,
 ) {
     let request = match url.as_str().into_client_request() {
         Ok(req) => req,
@@ -2045,7 +2070,20 @@ async fn ws_task(
                             let _ = ev_tx.send(AppEvent::WsText { token, text: text.as_str().to_string() });
                         }
                         TMsg::Binary(bin) => {
-                            let _ = ev_tx.send(AppEvent::WsBinary { token, data: bin.to_vec() });
+                            if bin.len() >= 2 && bin[0] == MEDIA_AUDIO {
+                                // Áudio não passa pela fila de eventos do controlador
+                                // (que também processa vídeo/câmera virtual): vai
+                                // direto para o player dedicado, minimizando a latência.
+                                if active_token.load(Ordering::Acquire) == token {
+                                    let payload = &bin[1..];
+                                    audio_bytes
+                                        .fetch_add(payload.len() as u64, Ordering::Relaxed);
+                                    audio.enqueue_pcm(payload.to_vec());
+                                }
+                            } else {
+                                let _ = ev_tx
+                                    .send(AppEvent::WsBinary { token, data: bin.to_vec() });
+                            }
                         }
                         TMsg::Ping(payload) => {
                             let _ = sink.send(TMsg::Pong(payload)).await;

@@ -1,8 +1,10 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use gtk4 as gtk;
+use gtk4::cairo;
 use gtk4::gdk_pixbuf::{Pixbuf, PixbufLoader};
 use gtk4::glib;
 use gtk4::prelude::*;
@@ -35,13 +37,29 @@ button:hover { background-color: #1e3a5f; border-color: #38bdf8; }
 .no-signal-text { color: #94a3b8; font-size: 12px; }
 .chip { background-color: #0f172a; border: 1px solid rgba(56,189,248,0.3); border-radius: 99px; padding: 4px 12px; color: #7dd3fc; font-size: 11px; }
 .paused { background-color: rgba(0,0,0,0.72); color: #f8fafc; padding: 8px 18px; border-radius: 10px; font-weight: 600; }
-.dock { background-color: rgba(9,13,22,0.97); padding: 8px 10px; border-top: 1px solid rgba(56,189,248,0.25); }
-.dock-btn { padding: 7px 10px; font-size: 12px; font-weight: 600; min-width: 42px; }
+.dock { background-color: rgba(9,13,22,0.97); padding: 6px 8px; border-top: 1px solid rgba(56,189,248,0.25); }
+.dock-row { margin: 0; }
+.dock-btn { padding: 5px 4px; font-size: 11px; font-weight: 600; min-width: 0; min-height: 46px; }
 .dock-btn.active { background-color: rgba(56,189,248,0.25); border-color: #38bdf8; color: #7dd3fc; }
 .dock-btn.danger { border-color: rgba(244,63,94,0.5); color: #fda4af; }
 .dock-btn.danger:hover { background-color: rgba(244,63,94,0.25); }
-.dock-select { min-width: 82px; }
-.dock-select button { padding: 5px 8px; font-size: 12px; }
+.dock-btn.density-compact { padding: 4px 3px; min-height: 40px; }
+.dock-btn.density-tiny { padding: 3px 2px; min-height: 34px; }
+.dock-label { font-size: 12px; font-weight: 600; }
+.dock-label.density-compact-label { font-size: 11px; }
+.dock-label.density-tiny-label { font-size: 9px; }
+.dock-select { min-width: 0; min-height: 46px; }
+.dock-select button { padding: 5px 6px; font-size: 12px; min-height: 44px; }
+.dock-select.density-compact, .dock-select.density-compact button { min-height: 40px; }
+.dock-select.density-compact button { padding: 4px 4px; font-size: 11px; }
+.dock-select.density-tiny, .dock-select.density-tiny button { min-height: 34px; }
+.dock-select.density-tiny button { padding: 3px 3px; font-size: 10px; }
+.top-btn { padding: 5px 9px; font-size: 12px; font-weight: 600; min-width: 0; }
+.top-label { font-size: 12px; font-weight: 600; }
+.top-label.density-compact-label { font-size: 11px; }
+.top-label.density-tiny-label { font-size: 10px; }
+.top-btn.density-compact { padding: 4px 7px; }
+.top-btn.density-tiny { padding: 3px 5px; }
 popover > contents { background-color: #0b1220; color: #f8fafc; border: 1px solid rgba(56,189,248,0.3); border-radius: 14px; padding: 12px; box-shadow: none; }
 popover { background-color: transparent; }
 .panel-title { color: #38bdf8; font-weight: 700; font-size: 13px; }
@@ -78,6 +96,345 @@ fn pixbuf_from_bytes(bytes: &[u8]) -> Option<Pixbuf> {
     loader.pixbuf()
 }
 
+#[derive(Clone, Copy)]
+enum IconKind {
+    SwitchCamera,
+    Video,
+    Mic,
+    Focus,
+    AutoRotate,
+    FlipH,
+    FlipV,
+    Fit,
+    Exit,
+    Connect,
+    Settings,
+}
+
+#[allow(unused_must_use)]
+fn rounded_rect_path(cr: &cairo::Context, x: f64, y: f64, w: f64, h: f64, r: f64) {
+    let r = r.min(w / 2.0).min(h / 2.0);
+    cr.new_sub_path();
+    cr.arc(x + w - r, y + r, r, -std::f64::consts::FRAC_PI_2, 0.0);
+    cr.arc(x + w - r, y + h - r, r, 0.0, std::f64::consts::FRAC_PI_2);
+    cr.arc(x + r, y + h - r, r, std::f64::consts::FRAC_PI_2, std::f64::consts::PI);
+    cr.arc(x + r, y + r, r, std::f64::consts::PI, 3.0 * std::f64::consts::FRAC_PI_2);
+    cr.close_path();
+}
+
+#[allow(unused_must_use)]
+fn arrow_head(cr: &cairo::Context, x: f64, y: f64, direction: f64, len: f64) {
+    let a1 = direction + 2.65;
+    let a2 = direction - 2.65;
+    cr.move_to(x, y);
+    cr.line_to(x + len * a1.cos(), y + len * a1.sin());
+    cr.move_to(x, y);
+    cr.line_to(x + len * a2.cos(), y + len * a2.sin());
+}
+
+/// Desenha ícones vetoriais minimalistas em uma grade 24x24 com traço
+/// proporcional ao tamanho final — nítidos em qualquer escala da janela.
+#[allow(unused_must_use)]
+fn draw_icon(cr: &cairo::Context, kind: IconKind) {
+    let pi = std::f64::consts::PI;
+    cr.set_line_width(1.85);
+    cr.set_line_cap(cairo::LineCap::Round);
+    cr.set_line_join(cairo::LineJoin::Round);
+    match kind {
+        IconKind::SwitchCamera => {
+            let r = 7.4;
+            let end_top = -pi * 0.10;
+            cr.arc(12.0, 12.0, r, -pi * 0.90, end_top);
+            cr.stroke();
+            arrow_head(
+                cr,
+                12.0 + r * end_top.cos(),
+                12.0 + r * end_top.sin(),
+                end_top + pi / 2.0,
+                3.2,
+            );
+            cr.stroke();
+            let end_bottom = pi * 0.90;
+            cr.arc(12.0, 12.0, r, pi * 0.10, end_bottom);
+            cr.stroke();
+            arrow_head(
+                cr,
+                12.0 + r * end_bottom.cos(),
+                12.0 + r * end_bottom.sin(),
+                end_bottom + pi / 2.0,
+                3.2,
+            );
+            cr.stroke();
+        }
+        IconKind::Video => {
+            rounded_rect_path(cr, 3.0, 6.5, 12.5, 11.0, 2.4);
+            cr.move_to(15.5, 10.5);
+            cr.line_to(21.0, 7.5);
+            cr.line_to(21.0, 16.5);
+            cr.line_to(15.5, 13.5);
+            cr.close_path();
+            cr.stroke();
+        }
+        IconKind::Mic => {
+            rounded_rect_path(cr, 9.0, 2.8, 6.0, 10.8, 3.0);
+            cr.stroke();
+            cr.move_to(5.5, 11.2);
+            cr.curve_to(5.5, 14.8, 8.4, 17.5, 12.0, 17.5);
+            cr.curve_to(15.6, 17.5, 18.5, 14.8, 18.5, 11.2);
+            cr.stroke();
+            cr.move_to(12.0, 17.5);
+            cr.line_to(12.0, 21.0);
+            cr.move_to(8.5, 21.0);
+            cr.line_to(15.5, 21.0);
+            cr.stroke();
+        }
+        IconKind::Focus => {
+            cr.move_to(3.5, 8.0);
+            cr.line_to(3.5, 5.5);
+            cr.line_to(5.5, 3.5);
+            cr.line_to(8.0, 3.5);
+            cr.move_to(16.0, 3.5);
+            cr.line_to(18.5, 3.5);
+            cr.line_to(20.5, 5.5);
+            cr.line_to(20.5, 8.0);
+            cr.move_to(20.5, 16.0);
+            cr.line_to(20.5, 18.5);
+            cr.line_to(18.5, 20.5);
+            cr.line_to(16.0, 20.5);
+            cr.move_to(8.0, 20.5);
+            cr.line_to(5.5, 20.5);
+            cr.line_to(3.5, 18.5);
+            cr.line_to(3.5, 16.0);
+            cr.stroke();
+            cr.arc(12.0, 12.0, 2.8, 0.0, 2.0 * pi);
+            cr.stroke();
+        }
+        IconKind::AutoRotate => {
+            rounded_rect_path(cr, 8.2, 3.4, 7.6, 14.2, 1.8);
+            cr.stroke();
+            let r = 9.0;
+            let start = pi * 0.18;
+            let end = pi * 0.82;
+            cr.arc(12.0, 11.5, r, start, end);
+            cr.stroke();
+            arrow_head(
+                cr,
+                12.0 + r * end.cos(),
+                11.5 + r * end.sin(),
+                end + pi / 2.0,
+                3.0,
+            );
+            cr.stroke();
+        }
+        IconKind::FlipH => {
+            cr.move_to(12.0, 3.0);
+            cr.line_to(12.0, 21.0);
+            cr.stroke();
+            cr.move_to(9.0, 8.0);
+            cr.line_to(5.0, 12.0);
+            cr.line_to(9.0, 16.0);
+            cr.move_to(15.0, 8.0);
+            cr.line_to(19.0, 12.0);
+            cr.line_to(15.0, 16.0);
+            cr.stroke();
+        }
+        IconKind::FlipV => {
+            cr.move_to(3.0, 12.0);
+            cr.line_to(21.0, 12.0);
+            cr.stroke();
+            cr.move_to(8.0, 9.0);
+            cr.line_to(12.0, 5.0);
+            cr.line_to(16.0, 9.0);
+            cr.move_to(8.0, 15.0);
+            cr.line_to(12.0, 19.0);
+            cr.line_to(16.0, 15.0);
+            cr.stroke();
+        }
+        IconKind::Fit => {
+            cr.move_to(3.5, 8.0);
+            cr.line_to(3.5, 5.5);
+            cr.line_to(5.5, 3.5);
+            cr.line_to(8.0, 3.5);
+            cr.move_to(16.0, 3.5);
+            cr.line_to(18.5, 3.5);
+            cr.line_to(20.5, 5.5);
+            cr.line_to(20.5, 8.0);
+            cr.move_to(20.5, 16.0);
+            cr.line_to(20.5, 18.5);
+            cr.line_to(18.5, 20.5);
+            cr.line_to(16.0, 20.5);
+            cr.move_to(8.0, 20.5);
+            cr.line_to(5.5, 20.5);
+            cr.line_to(3.5, 18.5);
+            cr.line_to(3.5, 16.0);
+            cr.stroke();
+        }
+        IconKind::Exit => {
+            let start = -pi / 2.0 + 0.55;
+            let end = 3.0 * pi / 2.0 - 0.55;
+            cr.arc(12.0, 12.5, 7.2, start, end);
+            cr.stroke();
+            cr.move_to(12.0, 3.2);
+            cr.line_to(12.0, 11.0);
+            cr.stroke();
+        }
+        IconKind::Connect => {
+            cr.set_line_width(1.75);
+            let center_y = 18.5;
+            for r in [3.8, 7.6, 11.4] {
+                cr.arc(12.0, center_y, r, -pi * 0.78, -pi * 0.22);
+                cr.stroke();
+            }
+            cr.arc(12.0, center_y, 1.15, 0.0, 2.0 * pi);
+            cr.fill();
+        }
+        IconKind::Settings => {
+            for (y, knob_x) in [(6.5, 8.0), (12.0, 16.0), (17.5, 10.0)] {
+                cr.move_to(3.0, y);
+                cr.line_to(21.0, y);
+                cr.stroke();
+                cr.arc(knob_x, y, 2.1, 0.0, 2.0 * pi);
+                cr.stroke();
+            }
+        }
+    }
+}
+
+fn icon_widget(kind: IconKind) -> gtk::DrawingArea {
+    let area = gtk::DrawingArea::new();
+    area.set_content_width(24);
+    area.set_content_height(24);
+    area.set_halign(gtk::Align::Center);
+    area.set_valign(gtk::Align::Center);
+    area.set_draw_func(move |area, cr, width, height| {
+        let color = area.style_context().color();
+        let size = (width.min(height) as f64) * 0.86;
+        if size <= 1.0 {
+            return;
+        }
+        let offset_x = (width as f64 - size) / 2.0;
+        let offset_y = (height as f64 - size) / 2.0;
+        cr.save().ok();
+        cr.translate(offset_x, offset_y);
+        cr.scale(size / 24.0, size / 24.0);
+        cr.set_source_rgba(
+            color.red() as f64,
+            color.green() as f64,
+            color.blue() as f64,
+            color.alpha() as f64,
+        );
+        draw_icon(cr, kind);
+        cr.restore().ok();
+    });
+    area
+}
+
+#[derive(Clone)]
+enum DensityWidget {
+    Button(gtk::Button),
+    Combo(gtk::ComboBoxText),
+}
+
+impl DensityWidget {
+    fn add_class(&self, class: &str) {
+        match self {
+            DensityWidget::Button(w) => w.add_css_class(class),
+            DensityWidget::Combo(w) => w.add_css_class(class),
+        }
+    }
+    fn remove_class(&self, class: &str) {
+        match self {
+            DensityWidget::Button(w) => w.remove_css_class(class),
+            DensityWidget::Combo(w) => w.remove_css_class(class),
+        }
+    }
+}
+
+struct DensityItem {
+    widget: DensityWidget,
+    icon: Option<gtk::DrawingArea>,
+    label: Option<gtk::Label>,
+}
+
+fn icon_button(
+    kind: IconKind,
+    text: &str,
+    button_class: &str,
+    label_class: &str,
+    horizontal: bool,
+    icon_size: i32,
+) -> (gtk::Button, gtk::DrawingArea, gtk::Label) {
+    let button = gtk::Button::new();
+    button.add_css_class(button_class);
+    button.set_valign(gtk::Align::Fill);
+    let content = gtk::Box::new(
+        if horizontal {
+            gtk::Orientation::Horizontal
+        } else {
+            gtk::Orientation::Vertical
+        },
+        3,
+    );
+    content.set_halign(gtk::Align::Center);
+    content.set_valign(gtk::Align::Center);
+    let icon = icon_widget(kind);
+    icon.set_content_width(icon_size);
+    icon.set_content_height(icon_size);
+    let label = gtk::Label::new(Some(text));
+    label.add_css_class(label_class);
+    label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    label.set_justify(gtk::Justification::Center);
+    label.set_max_width_chars(12);
+    content.append(&icon);
+    content.append(&label);
+    button.set_child(Some(&content));
+    (button, icon, label)
+}
+
+fn apply_density(items: &[DensityItem], width: i32) {
+    let bucket = if width < 560 {
+        0
+    } else if width < 860 {
+        1
+    } else {
+        2
+    };
+    let icon_px = [16, 20, 24][bucket];
+    let density_class = match bucket {
+        0 => Some("density-tiny"),
+        1 => Some("density-compact"),
+        _ => None,
+    };
+    let label_class = match bucket {
+        0 => Some("density-tiny-label"),
+        1 => Some("density-compact-label"),
+        _ => None,
+    };
+    for item in items {
+        for class in ["density-tiny", "density-compact"] {
+            if density_class == Some(class) {
+                item.widget.add_class(class);
+            } else {
+                item.widget.remove_class(class);
+            }
+        }
+        if let Some(icon) = &item.icon {
+            icon.set_content_width(icon_px);
+            icon.set_content_height(icon_px);
+            icon.queue_draw();
+        }
+        if let Some(label) = &item.label {
+            for class in ["density-tiny-label", "density-compact-label"] {
+                if label_class == Some(class) {
+                    label.add_css_class(class);
+                } else {
+                    label.remove_css_class(class);
+                }
+            }
+        }
+    }
+}
+
 fn known_resolution(value: &str) -> bool {
     matches!(value, "480p" | "720p" | "1080p" | "2k" | "4k")
 }
@@ -109,6 +466,7 @@ pub struct Ui {
     quitting: Rc<Cell<bool>>,
 
     picture: gtk::Picture,
+    icons: Vec<gtk::DrawingArea>,
     no_signal: gtk::Box,
     no_signal_title: gtk::Label,
     no_signal_text: gtk::Label,
@@ -209,6 +567,14 @@ impl Ui {
             } else {
                 button.remove_css_class("active");
             }
+        }
+        self.picture.set_content_fit(if self.fit_contain {
+            gtk::ContentFit::Contain
+        } else {
+            gtk::ContentFit::Cover
+        });
+        for icon in &self.icons {
+            icon.queue_draw();
         }
         self.paused_label.set_visible(!self.video_enabled);
         self.mute_btn
@@ -587,12 +953,15 @@ pub fn start(app: &gtk::Application) {
         .default_width(1120)
         .default_height(700)
         .build();
-    window.set_size_request(360, 340);
+    window.set_resizable(true);
+    window.set_size_request(320, 300);
 
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel::<BridgeRequest>();
     let (ev_tx, ev_rx) = mpsc::unbounded_channel::<AppEvent>();
     let (ff_tx, mut ff_rx) = mpsc::unbounded_channel::<ffmpeg::FfmpegEvent>();
     let (bridge, ui_rx) = BridgeShared::new();
+    let mut density_items: Vec<DensityItem> = Vec::new();
+    let mut all_icons: Vec<gtk::DrawingArea> = Vec::new();
 
     // ----- Barra superior -----
     let topbar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -623,12 +992,24 @@ pub fn start(app: &gtk::Application) {
     status_text.set_max_width_chars(50);
     topbar.append(&status_text);
 
-    let connect_btn = gtk::Button::with_label("Conexão");
-    connect_btn.add_css_class("top-btn");
+    let (connect_btn, connect_icon, connect_label) =
+        icon_button(IconKind::Connect, "Conexão", "top-btn", "top-label", true, 18);
     connect_btn.set_tooltip_text(Some("Conexão"));
-    let gear_btn = gtk::Button::with_label("Ajustes");
-    gear_btn.add_css_class("top-btn");
+    let (gear_btn, gear_icon, gear_label) =
+        icon_button(IconKind::Settings, "Ajustes", "top-btn", "top-label", true, 18);
     gear_btn.set_tooltip_text(Some("Configurações"));
+    density_items.push(DensityItem {
+        widget: DensityWidget::Button(connect_btn.clone()),
+        icon: Some(connect_icon.clone()),
+        label: Some(connect_label),
+    });
+    density_items.push(DensityItem {
+        widget: DensityWidget::Button(gear_btn.clone()),
+        icon: Some(gear_icon.clone()),
+        label: Some(gear_label),
+    });
+    all_icons.push(connect_icon);
+    all_icons.push(gear_icon);
     topbar.append(&connect_btn);
     topbar.append(&gear_btn);
 
@@ -640,8 +1021,10 @@ pub fn start(app: &gtk::Application) {
 
     let picture = gtk::Picture::new();
     picture.add_css_class("picture");
-    picture.set_content_fit(gtk::ContentFit::Contain);
+    picture.set_content_fit(gtk::ContentFit::Cover);
     picture.set_can_shrink(true);
+    picture.set_halign(gtk::Align::Fill);
+    picture.set_valign(gtk::Align::Fill);
     picture.set_hexpand(true);
     picture.set_vexpand(true);
     stage.set_child(Some(&picture));
@@ -678,14 +1061,12 @@ pub fn start(app: &gtk::Application) {
     paused_label.set_visible(false);
     stage.add_overlay(&paused_label);
 
-    // ----- Barra inferior -----
-    let dock = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-    dock.add_css_class("dock");
-    dock.set_halign(gtk::Align::Fill);
-
+    // ----- Barra inferior (duas linhas horizontais responsivas) -----
     let res_combo = gtk::ComboBoxText::new();
     res_combo.add_css_class("dock-select");
     res_combo.set_tooltip_text(Some("Resolução"));
+    res_combo.set_hexpand(true);
+    res_combo.set_valign(gtk::Align::Fill);
     for (id, label) in [
         ("480p", "480p"),
         ("720p", "720p"),
@@ -696,57 +1077,153 @@ pub fn start(app: &gtk::Application) {
         res_combo.append(Some(id), label);
     }
     res_combo.set_active_id(Some("720p"));
-    dock.append(&res_combo);
+    density_items.push(DensityItem {
+        widget: DensityWidget::Combo(res_combo.clone()),
+        icon: None,
+        label: None,
+    });
 
     let fps_combo = gtk::ComboBoxText::new();
     fps_combo.add_css_class("dock-select");
     fps_combo.set_tooltip_text(Some("FPS"));
+    fps_combo.set_hexpand(true);
+    fps_combo.set_valign(gtk::Align::Fill);
     fps_combo.append(Some("30"), "30 fps");
     fps_combo.append(Some("60"), "60 fps");
     fps_combo.set_active_id(Some("30"));
-    dock.append(&fps_combo);
+    density_items.push(DensityItem {
+        widget: DensityWidget::Combo(fps_combo.clone()),
+        icon: None,
+        label: None,
+    });
 
-    let btn_switch = gtk::Button::with_label("Trocar");
-    btn_switch.add_css_class("dock-btn");
+    let (btn_switch, i_switch, l_switch) =
+        icon_button(IconKind::SwitchCamera, "Trocar", "dock-btn", "dock-label", false, 24);
     btn_switch.set_tooltip_text(Some("Alternar Câmera"));
-    let btn_video = gtk::Button::with_label("Vídeo");
-    btn_video.add_css_class("dock-btn");
+    all_icons.push(i_switch.clone());
+    density_items.push(DensityItem {
+        widget: DensityWidget::Button(btn_switch.clone()),
+        icon: Some(i_switch),
+        label: Some(l_switch),
+    });
+
+    let (btn_video, i_video, l_video) =
+        icon_button(IconKind::Video, "Vídeo", "dock-btn", "dock-label", false, 24);
     btn_video.set_tooltip_text(Some("Ligar/desligar vídeo"));
-    let btn_mic = gtk::Button::with_label("Microfone");
-    btn_mic.add_css_class("dock-btn");
+    all_icons.push(i_video.clone());
+    density_items.push(DensityItem {
+        widget: DensityWidget::Button(btn_video.clone()),
+        icon: Some(i_video),
+        label: Some(l_video),
+    });
+
+    let (btn_mic, i_mic, l_mic) =
+        icon_button(IconKind::Mic, "Microfone", "dock-btn", "dock-label", false, 24);
     btn_mic.set_tooltip_text(Some("Ligar/desligar microfone"));
-    let btn_af = gtk::Button::with_label("AF");
-    btn_af.add_css_class("dock-btn");
+    all_icons.push(i_mic.clone());
+    density_items.push(DensityItem {
+        widget: DensityWidget::Button(btn_mic.clone()),
+        icon: Some(i_mic),
+        label: Some(l_mic),
+    });
+
+    let (btn_af, i_af, l_af) =
+        icon_button(IconKind::Focus, "Foco", "dock-btn", "dock-label", false, 24);
     btn_af.set_tooltip_text(Some("Foco Automático"));
-    let btn_auto_rot = gtk::Button::with_label("Auto");
-    btn_auto_rot.add_css_class("dock-btn");
+    all_icons.push(i_af.clone());
+    density_items.push(DensityItem {
+        widget: DensityWidget::Button(btn_af.clone()),
+        icon: Some(i_af),
+        label: Some(l_af),
+    });
+
+    let (btn_auto_rot, i_auto_rot, l_auto_rot) =
+        icon_button(IconKind::AutoRotate, "Auto", "dock-btn", "dock-label", false, 24);
     btn_auto_rot.set_tooltip_text(Some("Auto Rotação"));
-    let btn_flip_h = gtk::Button::with_label("Espelhar H");
-    btn_flip_h.add_css_class("dock-btn");
+    all_icons.push(i_auto_rot.clone());
+    density_items.push(DensityItem {
+        widget: DensityWidget::Button(btn_auto_rot.clone()),
+        icon: Some(i_auto_rot),
+        label: Some(l_auto_rot),
+    });
+
+    let (btn_flip_h, i_flip_h, l_flip_h) =
+        icon_button(IconKind::FlipH, "Esp. H", "dock-btn", "dock-label", false, 24);
     btn_flip_h.set_tooltip_text(Some("Espelhar Horizontal"));
-    let btn_flip_v = gtk::Button::with_label("Espelhar V");
-    btn_flip_v.add_css_class("dock-btn");
+    all_icons.push(i_flip_h.clone());
+    density_items.push(DensityItem {
+        widget: DensityWidget::Button(btn_flip_h.clone()),
+        icon: Some(i_flip_h),
+        label: Some(l_flip_h),
+    });
+
+    let (btn_flip_v, i_flip_v, l_flip_v) =
+        icon_button(IconKind::FlipV, "Esp. V", "dock-btn", "dock-label", false, 24);
     btn_flip_v.set_tooltip_text(Some("Espelhar Vertical"));
-    let btn_fit = gtk::Button::with_label("Ajustar");
-    btn_fit.add_css_class("dock-btn");
+    all_icons.push(i_flip_v.clone());
+    density_items.push(DensityItem {
+        widget: DensityWidget::Button(btn_flip_v.clone()),
+        icon: Some(i_flip_v),
+        label: Some(l_flip_v),
+    });
+
+    let (btn_fit, i_fit, l_fit) =
+        icon_button(IconKind::Fit, "Ajustar", "dock-btn", "dock-label", false, 24);
     btn_fit.set_tooltip_text(Some("Ajustar Proporção"));
-    let btn_exit = gtk::Button::with_label("Sair");
-    btn_exit.add_css_class("dock-btn");
+    all_icons.push(i_fit.clone());
+    density_items.push(DensityItem {
+        widget: DensityWidget::Button(btn_fit.clone()),
+        icon: Some(i_fit),
+        label: Some(l_fit),
+    });
+
+    let (btn_exit, i_exit, l_exit) =
+        icon_button(IconKind::Exit, "Sair", "dock-btn", "dock-label", false, 24);
     btn_exit.add_css_class("danger");
     btn_exit.set_tooltip_text(Some("Fechar / Encerrar"));
-    for b in [
-        &btn_switch,
-        &btn_video,
-        &btn_mic,
-        &btn_af,
-        &btn_auto_rot,
-        &btn_flip_h,
-        &btn_flip_v,
-        &btn_fit,
-        &btn_exit,
+    all_icons.push(i_exit.clone());
+    density_items.push(DensityItem {
+        widget: DensityWidget::Button(btn_exit.clone()),
+        icon: Some(i_exit),
+        label: Some(l_exit),
+    });
+
+    let dock_row1 = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    dock_row1.add_css_class("dock-row");
+    // Sem homogeneidade: em janelas estreitas os combos e botões podem
+    // encolher até o próprio mínimo sem forçar toda a linha a 6 colunas largas.
+    dock_row1.set_homogeneous(false);
+    for w in [
+        res_combo.upcast_ref::<gtk::Widget>(),
+        fps_combo.upcast_ref(),
+        btn_switch.upcast_ref(),
+        btn_video.upcast_ref(),
+        btn_mic.upcast_ref(),
+        btn_af.upcast_ref(),
     ] {
-        dock.append(b);
+        w.set_hexpand(true);
+        dock_row1.append(w);
     }
+
+    let dock_row2 = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    dock_row2.add_css_class("dock-row");
+    dock_row2.set_homogeneous(false);
+    for w in [
+        btn_auto_rot.upcast_ref::<gtk::Widget>(),
+        btn_flip_h.upcast_ref(),
+        btn_flip_v.upcast_ref(),
+        btn_fit.upcast_ref(),
+        btn_exit.upcast_ref(),
+    ] {
+        w.set_hexpand(true);
+        dock_row2.append(w);
+    }
+
+    let dock = gtk::Box::new(gtk::Orientation::Vertical, 5);
+    dock.add_css_class("dock");
+    dock.set_halign(gtk::Align::Fill);
+    dock.append(&dock_row1);
+    dock.append(&dock_row2);
 
     let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
     root.add_css_class("root");
@@ -929,6 +1406,7 @@ pub fn start(app: &gtk::Application) {
         audio: AudioPlayer::new(),
         quitting: quitting.clone(),
         picture,
+        icons: all_icons,
         no_signal,
         no_signal_title,
         no_signal_text,
@@ -975,6 +1453,21 @@ pub fn start(app: &gtk::Application) {
     }));
     CURRENT.with(|c| *c.borrow_mut() = Some(ui.clone()));
     ui.borrow().update_toggles();
+
+    apply_density(&density_items, 1120);
+    let density_items = Rc::new(density_items);
+    let density_items_tick = density_items.clone();
+    let window_for_density = window.clone();
+    let last_density_width = Rc::new(Cell::new(-1i32));
+    let last_width_tick = last_density_width.clone();
+    glib::timeout_add_local(Duration::from_millis(120), move || {
+        let width = window_for_density.width();
+        if width > 0 && width != last_width_tick.get() {
+            last_width_tick.set(width);
+            apply_density(&density_items_tick, width);
+        }
+        glib::ControlFlow::Continue
+    });
 
     // ----- Callbacks da interface -----
     {
@@ -1258,6 +1751,7 @@ pub fn start(app: &gtk::Application) {
     let bridge_shared = Arc::new(bridge);
     let bridge_for_runtime = bridge_shared.clone();
     let ev_tx_ff = ev_tx.clone();
+    let backend_audio = ui.borrow().audio.clone();
     std::thread::Builder::new()
         .name("camcore-backend".into())
         .spawn(move || {
@@ -1273,7 +1767,8 @@ pub fn start(app: &gtk::Application) {
             };
             rt.block_on(async move {
                 let controller =
-                    Controller::new(bridge_for_runtime.clone(), ev_tx, ff_tx).await;
+                    Controller::new(bridge_for_runtime.clone(), ev_tx, ff_tx, backend_audio)
+                        .await;
                 let forward = tokio::spawn(async move {
                     while let Some(ev) = ff_rx.recv().await {
                         if ev_tx_ff.send(AppEvent::Ffmpeg(ev)).is_err() {

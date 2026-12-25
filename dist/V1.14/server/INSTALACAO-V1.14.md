@@ -42,6 +42,9 @@ e microfone para o cliente Linux, com captura nativa Camera2/MediaCodec
 - Versão: `1.14` (`versionCode 14`)
 - Requisitos: Android 7.0+ (API 24)
 - Assinatura: mesma chave da V1.13 (atualiza por cima mantendo os dados)
+- Captura de áudio em blocos de 20 ms com `VOICE_RECOGNITION` (fallback
+  `MIC`), mantendo microfone e vídeo locais sincronizados e reduzindo a
+  latência até o cliente Linux
 
 Instalação por USB (ADB):
 ```bash

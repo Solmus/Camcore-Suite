@@ -224,87 +224,74 @@ pub fn spawn_virtual_cam(
         .spawn()
         .map_err(|e| format!("ffmpeg não iniciou: {e}"))?;
 
-    let mut stdin = child.stdin.take();
-    let mut stderr = child.stderr.take();
-    let (tx, mut rx) = mpsc::channel::<Vec<u8>>(16);
+    let stdin = child.stdin.take();
+    let stderr = child.stderr.take();
+    // Fila curta: mantém baixa latência e reinicia se o consumidor atrasar.
+    let (tx, mut rx) = mpsc::channel::<Vec<u8>>(4);
 
-    tokio::spawn(async move {
-        let mut stderr_buf = String::new();
-        let mut stdin_closed = false;
-        let mut stop = false;
-        loop {
-            if stop {
+    let mut writer = tokio::spawn(async move {
+        let mut stdin = stdin;
+        while let Some(data) = rx.recv().await {
+            let Some(si) = stdin.as_mut() else { break; };
+            let write_ok = tokio::time::timeout(Duration::from_millis(250), async {
+                si.write_all(&data).await?;
+                si.flush().await
+            })
+            .await;
+            if !matches!(write_ok, Ok(Ok(()))) {
                 break;
             }
-            tokio::select! {
-                frame = rx.recv() => {
-                    match frame {
-                        Some(data) => {
-                            if let Some(si) = stdin.as_mut() {
-                                if si.write_all(&data).await.is_err() {
-                                    break;
-                                }
-                                if si.flush().await.is_err() {
-                                    break;
-                                }
-                            } else {
-                                break;
-                            }
-                        }
-                        None => {
-                            stdin_closed = true;
-                            if let Some(mut si) = stdin.take() {
-                                let _ = si.shutdown().await;
-                            }
-                            // Dá um instante para o ffmpeg encerrar sozinho.
-                            let _ = tokio::time::timeout(Duration::from_millis(250), child.wait()).await;
-                            stop = true;
-                            break;
-                        }
-                    }
-                }
-                read_res = async {
-                    if let Some(err) = stderr.as_mut() {
-                        let mut buf = [0u8; 512];
-                        match err.read(&mut buf).await {
-                            Ok(0) | Err(_) => None,
-                            Ok(n) => Some(String::from_utf8_lossy(&buf[..n]).to_string()),
-                        }
-                    } else {
-                        futures_util::future::pending::<Option<String>>().await
-                    }
-                }, if stderr.is_some() => {
-                    if let Some(chunk) = read_res {
-                        stderr_buf.push_str(&chunk);
+        }
+        if let Some(mut si) = stdin.take() {
+            let _ = si.shutdown().await;
+        }
+    });
+
+    let stderr_task = tokio::spawn(async move {
+        let mut stderr = stderr;
+        let mut stderr_buf = String::new();
+        if let Some(err) = stderr.as_mut() {
+            let mut buf = [0u8; 512];
+            loop {
+                match err.read(&mut buf).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        stderr_buf.push_str(&String::from_utf8_lossy(&buf[..n]));
                         if stderr_buf.len() > 2000 {
                             let cut = stderr_buf.len() - 2000;
-                            let cut = stderr_buf.char_indices().find(|(i, _)| *i >= cut).map(|(i, _)| i).unwrap_or(0);
+                            let cut = stderr_buf
+                                .char_indices()
+                                .find(|(i, _)| *i >= cut)
+                                .map(|(i, _)| i)
+                                .unwrap_or(0);
                             stderr_buf.drain(..cut);
                         }
-                    } else {
-                        stderr = None;
                     }
-                }
-                status = child.wait() => {
-                    let _ = status;
-                    stop = true;
-                    break;
                 }
             }
         }
-        if !stop {
-            let _ = child.start_kill();
+        stderr_buf
+    });
+
+    tokio::spawn(async move {
+        let child_exited = tokio::select! {
+            _ = &mut writer => false,
+            _ = child.wait() => true,
+        };
+        if !child_exited {
+            // Dá um instante para o ffmpeg encerrar sozinho após o EOF no stdin.
+            let _ = tokio::time::timeout(Duration::from_millis(250), child.wait()).await;
         }
         let _ = child.kill().await;
         let _ = child.wait().await;
-        let mut message = String::new();
+        writer.abort();
+        let stderr_buf = stderr_task.await.unwrap_or_default();
         let lines: Vec<&str> = stderr_buf.lines().filter(|l| !l.trim().is_empty()).collect();
-        if !lines.is_empty() {
-            message = lines[lines.len().saturating_sub(2)..].join(" | ");
-        }
-        if stdin_closed {
-            message = if message.is_empty() { "ffmpeg parou; reiniciando...".into() } else { format!("ffmpeg parou: {message}") };
-        }
+        let message = if lines.is_empty() {
+            "ffmpeg parou; reiniciando...".into()
+        } else {
+            lines[lines.len().saturating_sub(2)..].join(" | ")
+        };
         let _ = events.send(FfmpegEvent::VirtualCamExit { gen, message });
     });
 
@@ -315,14 +302,18 @@ pub fn spawn_preview(
     gen: u64,
     events: mpsc::UnboundedSender<FfmpegEvent>,
 ) -> Result<mpsc::Sender<Vec<u8>>, String> {
+    // Aviso: não usar -fflags nobuffer, -probesize baixo nem filtro fps no
+    // H.264 bruto do Android. O stream chega sem SPS/PPS nos primeiros frames;
+    // essas opções fazem o ffmpeg falhar com "Invalid pts" ou descartar tudo.
+    // -flags low_delay + -flush_packets já mantêm o preview com baixa latência.
     let args = [
         "-hide_banner",
         "-loglevel",
         "error",
-        "-threads",
-        "1",
         "-flags",
         "low_delay",
+        "-threads",
+        "1",
         "-f",
         "h264",
         "-framerate",
@@ -330,11 +321,15 @@ pub fn spawn_preview(
         "-i",
         "pipe:0",
         "-vf",
-        "fps=30,scale=1280:1280:force_original_aspect_ratio=decrease:force_divisible_by=2,format=yuvj420p",
+        "scale=1280:1280:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=fast_bilinear,format=yuvj420p",
+        "-fps_mode",
+        "passthrough",
         "-c:v",
         "mjpeg",
         "-q:v",
-        "2",
+        "5",
+        "-threads",
+        "1",
         "-flush_packets",
         "1",
         "-f",
@@ -349,64 +344,62 @@ pub fn spawn_preview(
         .kill_on_drop(true)
         .spawn()
         .map_err(|e| format!("preview ffmpeg não iniciou: {e}"))?;
-    let mut stdin = child.stdin.take();
+    let stdin = child.stdin.take();
     let mut stdout = child.stdout.take();
-    let (tx, mut rx) = mpsc::channel::<Vec<u8>>(32);
+    // Leitura e escrita em tarefas separadas: evita o deadlock clássico de
+    // pipes (escrita bloqueada enquanto o ffmpeg bloqueia na saída de JPEGs).
+    let (tx, mut rx) = mpsc::channel::<Vec<u8>>(4);
 
-    tokio::spawn(async move {
+    let mut writer = tokio::spawn(async move {
+        let mut stdin = stdin;
+        while let Some(data) = rx.recv().await {
+            let Some(si) = stdin.as_mut() else { break; };
+            let write_ok = tokio::time::timeout(Duration::from_millis(250), async {
+                si.write_all(&data).await?;
+                si.flush().await
+            })
+            .await;
+            if !matches!(write_ok, Ok(Ok(()))) {
+                break;
+            }
+        }
+        if let Some(mut si) = stdin.take() {
+            let _ = si.shutdown().await;
+        }
+    });
+
+    let events_reader = events.clone();
+    let reader = tokio::spawn(async move {
         let mut jpeg_buf: Vec<u8> = Vec::new();
-        let mut read_buf = vec![0u8; 16384];
-        loop {
-            tokio::select! {
-                frame = rx.recv() => {
-                    match frame {
-                        Some(data) => {
-                            if let Some(si) = stdin.as_mut() {
-                                if si.write_all(&data).await.is_err() {
-                                    break;
-                                }
-                                if si.flush().await.is_err() {
-                                    break;
-                                }
-                            } else {
-                                break;
-                            }
-                        }
-                        None => {
-                            if let Some(mut si) = stdin.take() {
-                                let _ = si.shutdown().await;
-                            }
-                            break;
-                        }
-                    }
-                }
-                read_res = async {
-                    if let Some(out) = stdout.as_mut() {
-                        match out.read(&mut read_buf).await {
-                            Ok(0) | Err(_) => None,
-                            Ok(n) => Some(n),
-                        }
-                    } else {
-                        futures_util::future::pending::<Option<usize>>().await
-                    }
-                }, if stdout.is_some() => {
-                    match read_res {
-                        Some(n) => {
-                            let chunk = read_buf[..n].to_vec();
-                            extract_jpegs(&mut jpeg_buf, &chunk, |jpeg| {
-                                let _ = events.send(FfmpegEvent::PreviewJpeg { gen, data: jpeg });
-                            });
-                        }
-                        None => {
-                            stdout = None;
-                            break;
-                        }
+        let mut read_buf = vec![0u8; 65536];
+        if let Some(out) = stdout.as_mut() {
+            loop {
+                match out.read(&mut read_buf).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        let chunk = read_buf[..n].to_vec();
+                        extract_jpegs(&mut jpeg_buf, &chunk, |jpeg| {
+                            let _ = events_reader
+                                .send(FfmpegEvent::PreviewJpeg { gen, data: jpeg });
+                        });
                     }
                 }
             }
         }
+    });
+
+    tokio::spawn(async move {
+        let child_exited = tokio::select! {
+            _ = &mut writer => false,
+            _ = child.wait() => true,
+        };
+        if !child_exited {
+            let _ = tokio::time::timeout(Duration::from_millis(250), child.wait()).await;
+        }
         let _ = child.kill().await;
         let _ = child.wait().await;
+        writer.abort();
+        reader.abort();
         let _ = events.send(FfmpegEvent::PreviewExit { gen });
     });
 

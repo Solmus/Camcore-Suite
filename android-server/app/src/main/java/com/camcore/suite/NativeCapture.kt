@@ -1028,34 +1028,56 @@ class NativeCapture(
                     sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
                 )
             } catch (_: Exception) { 4096 }
-            val bufSize = maxOf(minBuf, 8192)
+            // Buffer curto (~40 ms ou o mínimo exigido pelo aparelho) para não
+            // segurar amostras antigas antes de enviar ao cliente.
+            val bufSize = maxOf(minBuf, 3840)
             var record: AudioRecord? = null
             try {
-                record = AudioRecord.Builder()
-                    .setAudioSource(MediaRecorder.AudioSource.MIC)
-                    .setAudioFormat(
-                        AudioFormat.Builder()
-                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .setSampleRate(sampleRate)
-                            .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                // VOICE_RECOGNITION evita processamento pesado (AEC/AGC/NS) e
+                // costuma ter latência menor; MIC fica como fallback.
+                val sources = intArrayOf(
+                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                    MediaRecorder.AudioSource.MIC
+                )
+                for (source in sources) {
+                    val candidate = try {
+                        AudioRecord.Builder()
+                            .setAudioSource(source)
+                            .setAudioFormat(
+                                AudioFormat.Builder()
+                                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                    .setSampleRate(sampleRate)
+                                    .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                                    .build()
+                            )
+                            .setBufferSizeInBytes(bufSize)
                             .build()
-                    )
-                    .setBufferSizeInBytes(bufSize)
-                    .build()
-                recorder = record
-                if (record.state != AudioRecord.STATE_INITIALIZED) {
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (candidate != null && candidate.state == AudioRecord.STATE_INITIALIZED) {
+                        record = candidate
+                        break
+                    }
+                    try { candidate?.release() } catch (_: Exception) {}
+                }
+                val activeRecord = record
+                if (activeRecord == null) {
                     lastError = "AudioRecord não inicializou"
                     audioReady = false
                     notifyState()
                     return
                 }
-                record.startRecording()
+                recorder = activeRecord
+                activeRecord.startRecording()
                 audioReady = true
                 notifyState()
-                val samples = ShortArray(2048)
+                // 960 amostras a 48 kHz = 20 ms: blocos curtos reduzem a
+                // latência sem fragmentar demais o envio pelo WebSocket.
+                val samples = ShortArray(960)
                 val bytes = ByteArray(samples.size * 2)
                 while (active.get() && running && config.audioEnabled) {
-                    val read = record.read(samples, 0, samples.size)
+                    val read = activeRecord.read(samples, 0, samples.size)
                     if (read > 0) {
                         var b = 0
                         for (i in 0 until read) {

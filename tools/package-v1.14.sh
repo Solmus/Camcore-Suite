@@ -935,7 +935,11 @@ cat > "$DIST/client/INSTALACAO-V${VER}.md" <<EOF
 
 Gerado em 2026-12-25. Reescrito em **Rust + GTK4 nativo**, sem
 WebKitGTK/Tauri, reduzindo o consumo de RAM e mantendo o mesmo protocolo do
-servidor Android/Camcore Server. Inclui a resolução **2K (2560x1440)**.
+servidor Android/Camcore Server. Inclui a resolução **2K (2560x1440)**, a
+interface GTK4 renovada (dock inferior em duas linhas responsivas, ícones
+vetoriais e janela redimensionável, com preview preenchendo ou ajustando à
+janela) e o caminho de áudio de baixa latência (captura Android em blocos de
+20 ms, fila curta no cliente e reprodução via PipeWire/PulseAudio).
 
 ## Arquivos desta pasta
 
@@ -951,8 +955,10 @@ servidor Android/Camcore Server. Inclui a resolução **2K (2560x1440)**.
 
 O cliente usa as bibliotecas do sistema **GTK 4** (\`libgtk-4-1\`) e
 \`gdk-pixbuf\` e chama \`ffmpeg\` (preview e câmera virtual) e \`adb\` (USB).
-A interface é nativa em Rust + GTK4, sem WebKitGTK. O pós-instalação configura o
-\`v4l2loopback\` em \`/dev/video10\`.
+Para o áudio, usa \`pw-play\` (PipeWire) com fallback automático para
+\`paplay\` (PulseAudio), \`aplay\` (ALSA) ou \`ffplay\`. A interface é nativa em
+Rust + GTK4, sem WebKitGTK. O pós-instalação configura o \`v4l2loopback\` em
+\`/dev/video10\`.
 
 ## Instalação recomendada
 
@@ -1033,6 +1039,17 @@ Depois selecione **Camcore Camera** no OBS, Google Meet, Zoom ou Discord.
 - **Servidor Android V1.14 (APK)** em
   \`dist/V1.14/server/Camcore_server_V1.14.apk\`: captura nativa
   Camera2/MediaCodec, assinado com a mesma chave da V1.13.
+- **Interface GTK4 responsiva**: barra inferior em duas linhas com ícones
+  vetoriais desenhados em Cairo, textos e ícones que se adaptam à largura da
+  janela (densidades compacta/miniatura), janela redimensionável e preview que
+  preenche a área (**Preencher**) ou se ajusta sem cortes (**Ajustar**).
+- **Áudio de baixa latência**: captura do microfone Android em blocos de 20 ms
+  (\`VOICE_RECOGNITION\`, fallback \`MIC\`), envio direto pelo WebSocket ao
+  player PCM dedicado no cliente (sem passar pela UI), fila curta de ~43 ms com
+  descarte de atraso, pipe reduzido e backend \`pw-play\`/\`paplay\`/\`aplay\`/\`ffplay\`.
+- **Preview e câmera virtual estáveis**: sincronização no primeiro IDR do
+  H.264, leitura e escrita em tarefas separadas no ffmpeg e flags de baixa
+  latência sem quebrar streams Android sem SPS/PPS inicial.
 - Mantém descoberta automática, USB via ADB, reconexão, câmera virtual
   \`v4l2loopback\`, preview H.264 -> MJPEG, estatísticas e todos os controles
   (resolução, FPS, câmera, vídeo, microfone, rotação, flip, fit, autofoco).
@@ -1090,6 +1107,9 @@ e microfone para o cliente Linux, com captura nativa Camera2/MediaCodec
 - Versão: \`1.14\` (\`versionCode 14\`)
 - Requisitos: Android 7.0+ (API 24)
 - Assinatura: mesma chave da V1.13 (atualiza por cima mantendo os dados)
+- Captura de áudio em blocos de 20 ms com \`VOICE_RECOGNITION\` (fallback
+  \`MIC\`), mantendo microfone e vídeo locais sincronizados e reduzindo a
+  latência até o cliente Linux
 
 Instalação por USB (ADB):
 \`\`\`bash

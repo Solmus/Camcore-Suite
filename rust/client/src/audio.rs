@@ -1,51 +1,98 @@
+use std::collections::VecDeque;
 use std::io::Write;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::sync::mpsc::{self, Receiver, SyncSender};
-use std::sync::Arc;
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::Duration;
 
 /// Player PCM s16le 48 kHz mono leve, rodando fora da thread da UI.
-/// Usa o primeiro backend disponível (PipeWire, PulseAudio, ALSA ou ffplay).
+/// Usa o primeiro backend disponível (PipeWire, PulseAudio, ALSA ou ffplay)
+/// com fila curta e descarte do áudio atrasado para manter a latência baixa.
+#[derive(Clone)]
 pub struct AudioPlayer {
-    tx: SyncSender<Vec<u8>>,
-    volume: Arc<AtomicU8>,
-    muted: Arc<AtomicBool>,
+    inner: Arc<AudioInner>,
 }
+
+struct AudioInner {
+    queue: Mutex<VecDeque<Vec<u8>>>,
+    cv: Condvar,
+    volume: AtomicU8,
+    muted: AtomicBool,
+}
+
+/// Mantém no máximo ~43 ms de PCM em espera (48 kHz mono s16le = 96 KB/s).
+/// Se a rede/player atrasar, os blocos antigos são descartados em vez de
+/// acumular meio segundo ou mais de atraso entre a fala e a reprodução.
+const MAX_QUEUE_BYTES: usize = 4096;
 
 impl AudioPlayer {
     pub fn new() -> Self {
-        let (tx, rx) = mpsc::sync_channel::<Vec<u8>>(64);
-        let volume = Arc::new(AtomicU8::new(100));
-        let muted = Arc::new(AtomicBool::new(false));
-        let thread_volume = volume.clone();
-        let thread_muted = muted.clone();
+        let inner = Arc::new(AudioInner {
+            queue: Mutex::new(VecDeque::new()),
+            cv: Condvar::new(),
+            volume: AtomicU8::new(100),
+            muted: AtomicBool::new(false),
+        });
+        let thread_inner = inner.clone();
         thread::Builder::new()
             .name("camcore-audio".into())
-            .spawn(move || audio_loop(rx, thread_volume, thread_muted))
+            .spawn(move || audio_loop(thread_inner))
             .ok();
-        Self { tx, volume, muted }
+        Self { inner }
     }
 
     pub fn enqueue_pcm(&self, pcm: Vec<u8>) {
         if pcm.is_empty() {
             return;
         }
-        // Em caso de fila cheia, descarta o bloco mais antigo para manter baixa latência.
-        if self.tx.try_send(pcm.clone()).is_err() {
-            let _ = self.tx.try_send(pcm);
+        let mut queue = match self.inner.queue.lock() {
+            Ok(g) => g,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        let mut total: usize = queue.iter().map(Vec::len).sum();
+        while total + pcm.len() > MAX_QUEUE_BYTES {
+            if let Some(old) = queue.pop_front() {
+                total = total.saturating_sub(old.len());
+            } else {
+                break;
+            }
         }
+        if pcm.len() > MAX_QUEUE_BYTES {
+            // Mantém apenas a parte mais recente, alinhada a amostra de 16 bits.
+            let keep = MAX_QUEUE_BYTES & !1;
+            let start = (pcm.len() - keep) & !1;
+            queue.push_back(pcm[start..].to_vec());
+        } else {
+            queue.push_back(pcm);
+        }
+        self.inner.cv.notify_one();
     }
 
     pub fn set_volume(&self, value: u8) {
-        self.volume.store(value.min(100), Ordering::Relaxed);
+        self.inner.volume.store(value.min(100), Ordering::Relaxed);
     }
 
     pub fn set_muted(&self, muted: bool) {
-        self.muted.store(muted, Ordering::Relaxed);
+        self.inner.muted.store(muted, Ordering::Relaxed);
     }
 }
+
+#[cfg(target_os = "linux")]
+fn shrink_pipe(fd: i32) {
+    // F_SETPIPE_SZ: limita o buffer do pipe do player a um página (4 KiB,
+    // ~21 ms de PCM mono 48 kHz) para o player não ler muito à frente.
+    const F_SETPIPE_SZ: i32 = 1031;
+    unsafe extern "C" {
+        fn fcntl(fd: i32, cmd: i32, ...) -> i32;
+    }
+    unsafe {
+        let _ = fcntl(fd, F_SETPIPE_SZ, 4096);
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn shrink_pipe(_fd: i32) {}
 
 fn spawn_player(index: usize) -> Option<Child> {
     let programs: [(&str, &[&str]); 4] = [
@@ -55,7 +102,9 @@ fn spawn_player(index: usize) -> Option<Child> {
                 "--raw",
                 "--rate=48000",
                 "--channels=1",
-                "--latency=50ms",
+                "--format=s16",
+                "--latency=20ms",
+                "--quality=0",
                 "-",
             ],
         ),
@@ -66,7 +115,10 @@ fn spawn_player(index: usize) -> Option<Child> {
                 "--format=s16le",
                 "--rate=48000",
                 "--channels=1",
+                "--latency-msec=20",
+                "--process-time-msec=10",
                 "--client-name=camcore-client",
+                "--stream-name=camcore-client",
             ],
         ),
         (
@@ -83,6 +135,12 @@ fn spawn_player(index: usize) -> Option<Child> {
                 "error",
                 "-fflags",
                 "nobuffer",
+                "-flags",
+                "low_delay",
+                "-probesize",
+                "32",
+                "-analyzeduration",
+                "0",
                 "-f",
                 "s16le",
                 "-ar",
@@ -97,30 +155,54 @@ fn spawn_player(index: usize) -> Option<Child> {
         ),
     ];
     let (program, args) = programs[index % programs.len()];
-    Command::new(program)
+    let child = Command::new(program)
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .ok()
+        .ok()?;
+    #[cfg(unix)]
+    if let Some(stdin) = child.stdin.as_ref() {
+        use std::os::unix::io::AsRawFd;
+        shrink_pipe(stdin.as_raw_fd());
+    }
+    Some(child)
 }
 
-fn audio_loop(rx: Receiver<Vec<u8>>, volume: Arc<AtomicU8>, muted: Arc<AtomicBool>) {
+fn audio_loop(inner: Arc<AudioInner>) {
     let mut candidate = 0usize;
     let mut child: Option<Child> = None;
 
-    while let Ok(mut chunk) = rx.recv() {
+    loop {
+        let chunk = {
+            let mut queue = match inner.queue.lock() {
+                Ok(g) => g,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            while queue.is_empty() {
+                queue = match inner.cv.wait(queue) {
+                    Ok(g) => g,
+                    Err(poisoned) => poisoned.into_inner(),
+                };
+            }
+            queue.pop_front()
+        };
+        let Some(mut chunk) = chunk else {
+            continue;
+        };
+
         if child.is_none() {
             child = spawn_player(candidate);
             if child.is_none() {
                 candidate = (candidate + 1) % 4;
+                thread::sleep(Duration::from_millis(80));
                 continue;
             }
         }
 
-        let vol = volume.load(Ordering::Relaxed) as f32 / 100.0;
-        let silent = muted.load(Ordering::Relaxed) || vol <= 0.0;
+        let vol = inner.volume.load(Ordering::Relaxed) as f32 / 100.0;
+        let silent = inner.muted.load(Ordering::Relaxed) || vol <= 0.0;
         if silent {
             for sample in chunk.chunks_exact_mut(2) {
                 sample[0] = 0;
@@ -160,13 +242,5 @@ fn audio_loop(rx: Receiver<Vec<u8>>, volume: Arc<AtomicU8>, muted: Arc<AtomicBoo
             candidate = (candidate + 1) % 4;
             thread::sleep(Duration::from_millis(80));
         }
-    }
-
-    if let Some(mut proc) = child.take() {
-        if let Some(stdin) = proc.stdin.as_mut() {
-            let _ = stdin.flush();
-        }
-        drop(proc.stdin.take());
-        let _ = proc.try_wait();
     }
 }
