@@ -1,25 +1,28 @@
 # Camcore Suite V1.14 — processo de build e validação
 
-Data: 2026-12-21
+Data: 2026-12-21 (atualizado em 2026-12-25)
 
 ## O que mudou em relação à V1.13
 
 ### Cliente Linux reescrito em Rust
 - Novo workspace `rust/` com os crates `camcore-client` e `camcore-server`.
-- `rust/client`: cliente em **Rust + Tauri 2 + WebKitGTK 4.1**, sem Electron/Node.
-  - Mantém a mesma interface visual (`rust/client/ui/index.html`, derivada de
-    `linux-client/ui/index.html` / `shared-ui/index.html`).
-  - Expõe a mesma ponte `window.electronAPI` (`rust/client/ui/camcore-bridge.js`),
-    agora sobre um WebSocket local autenticado por token.
+- `rust/client`: cliente em **Rust + GTK4 nativo**, sem Electron/Node e sem
+  WebKitGTK/Tauri.
+  - Interface nativa em `rust/client/src/ui.rs`: preview de vídeo via
+    `gdk-pixbuf`, status, painéis de conexão/ajustes, controles, áudio e modais.
+  - Comunicação backend/UI por canais em memória (`rust/client/src/bridge.rs`),
+    eliminando o servidor HTTP/WebSocket local e o WebView.
   - Backend de descoberta UDP, WebSocket, ADB/USB, câmera virtual
     (`/dev/video10`), preview H.264 -> MJPEG e chamadas ao `ffmpeg`.
+  - Player de áudio PCM leve em `rust/client/src/audio.rs`.
+  - Resolução **2K (2560x1440)** adicionada ao seletor do cliente e ao suporte
+    de servidor (`rust/server` e `android-server/NativeCapture.kt`).
 - `rust/server`: servidor headless em Rust com WebSocket `8765`, descoberta UDP
   `8766`, captura V4L2 (`/dev/video0`) ou `testsrc2`, H.264 Annex-B e áudio PCM
   48 kHz mono via `ffmpeg`, compatível com o protocolo Camcore v2.
-- `rust/client/src/controller.rs` / `main.rs`: a janela se ajusta
-  automaticamente à proporção do stream recebido em cada nova conexão
-  (retrato ou paisagem), preservando a proporção do vídeo sem bordas laterais;
-  limite mínimo reduzido para acomodar janelas verticais.
+- `rust/client/src/controller.rs`: mantém descoberta, conexão, preview,
+  câmera virtual e limpeza de processos; a UI GTK4 preserva a proporção do vídeo
+  com `GtkPicture` (`ContentFit::Contain`).
 
 ### Empacotamento
 - `tools/package-v1.14.sh`: gera `dist/V1.14/client` e `dist/V1.14/server` com

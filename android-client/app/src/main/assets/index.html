@@ -560,6 +560,7 @@
           <option value="480p">480p</option>
           <option value="720p" selected>720p</option>
           <option value="1080p">1080p</option>
+          <option value="2k">2K</option>
           <option value="4k">4K</option>
         </select>
       </div>
@@ -635,6 +636,8 @@ const resMap = {
   '480p':  { width: { ideal: 854 },  height: { ideal: 480 } },
   '720p':  { width: { ideal: 1280 }, height: { ideal: 720 } },
   '1080p': { width: { ideal: 1920 }, height: { ideal: 1080 } },
+  '2k':    { width: { ideal: 2560 }, height: { ideal: 1440 } },
+
   '4k':    { width: { ideal: 3840 }, height: { ideal: 2160 } }
 };
 
@@ -1118,7 +1121,7 @@ function drawCaptureFrame() {
   if (state.streaming && state.consumers > 0 && state.videoEnabled && !state.encoding && now - state.lastEncodeAt >= interval) {
     state.lastEncodeAt = now;
     state.encoding = true;
-    const quality = state.resolution === '4k' ? 0.52 : state.resolution === '1080p' ? 0.62 : 0.72;
+    const quality = state.resolution === '4k' ? 0.52 : state.resolution === '2k' ? 0.57 : state.resolution === '1080p' ? 0.62 : 0.72;
     captureCanvas.toBlob(async (blob) => {
       try {
         if (!blob) return;
@@ -1511,6 +1514,7 @@ function drawRemoteVideo(bytes) {
 function inferResolutionLabel(width, height) {
   const maxSide = Math.max(Number(width) || 0, Number(height) || 0);
   if (maxSide >= 3000) return '4k';
+  if (maxSide >= 2000) return '2k';
   if (maxSide >= 1600) return '1080p';
   if (maxSide >= 1000) return '720p';
   if (maxSide > 0) return '480p';

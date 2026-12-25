@@ -2,9 +2,10 @@
 
 Este diretório contém a implementação em Rust da V1.14:
 
-- **`client/`** — Camcore Client (Tauri 2 + WebKitGTK) com a mesma interface do
-  cliente Linux anterior (`ui/index.html`), backend de descoberta UDP, WebSocket,
-  ADB/USB, câmera virtual (`/dev/video10`) e preview H.264 -> MJPEG via `ffmpeg`.
+- **`client/`** — Camcore Client nativo em **Rust + GTK4** (sem WebKitGTK/Tauri),
+  com interface GTK4 (preview de vídeo, conexão, áudio, resolução incluindo 2K,
+  câmera virtual), backend de descoberta UDP, WebSocket, ADB/USB, câmera virtual
+  (`/dev/video10`) e preview H.264 -> MJPEG via `ffmpeg`.
 - **`server/`** — Camcore Server nativo em Rust: servidor WebSocket na porta
   `8765`, respondedor de descoberta UDP na `8766`, captura de vídeo V4L2 (ou
   fonte de teste `testsrc2`) codificada em H.264 Annex-B e áudio PCM 48 kHz via
@@ -13,7 +14,7 @@ Este diretório contém a implementação em Rust da V1.14:
 ## Compilar
 
 ```bash
-source ~/.local/bin/livecore-build-env   # sysroot GTK/WebKitGTK no ambiente de build
+source ~/.local/bin/livecore-build-env   # sysroot GTK4 no ambiente de build
 export PATH="$HOME/.cargo/bin:$PATH"
 cd rust
 cargo build --release -p camcore-client -p camcore-server
@@ -41,6 +42,7 @@ Variáveis de ambiente úteis:
 | `CAMCORE_WS_PORT` | ambos | Porta WebSocket (padrão `8765`) |
 | `CAMCORE_DISCOVERY_PORT` | ambos | Porta UDP de descoberta (padrão `8766`) |
 | `CAMCORE_V4L2_DEVICE` | cliente | Dispositivo da câmera virtual (padrão `/dev/video10`) |
+| `GSK_RENDERER` | cliente | Renderizador GTK4; o cliente usa `cairo` por padrão para baixo consumo de RAM e aceita sobrescrita (ex.: `gl` ou `vulkan`) |
 | `CAMCORE_DEVICE_NAME` | servidor | Nome exibido na descoberta/status |
 | `CAMCORE_VIDEO_DEVICE` | servidor | Dispositivo V4L2 de entrada; use `test` para `testsrc2` |
 | `CAMCORE_AUDIO_INPUT` | servidor | `silence` (padrão), `pulse`, `alsa` ou `lavfi:...` |
@@ -60,6 +62,7 @@ Compatível com o servidor Android V1.13/V1.14 e com clientes anteriores:
 
 ## Interface do cliente
 
-A UI original é servida localmente pelo backend Rust e usa a mesma ponte
-`window.electronAPI` (`ui/camcore-bridge.js`), agora sobre um WebSocket local
-autenticado por token em vez de IPC do Electron.
+A interface é nativa em Rust + GTK4 (`src/ui.rs`), comunicando-se com o backend
+(`src/controller.rs`) por canais em memória (`src/bridge.rs`), sem WebKitGTK,
+Tauri ou servidor HTTP local. O áudio PCM é reproduzido por um player leve em
+thread separada (`src/audio.rs`) via PipeWire, PulseAudio, ALSA ou ffplay.

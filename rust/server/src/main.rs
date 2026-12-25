@@ -328,6 +328,7 @@ fn size_for(resolution: &str) -> (u32, u32) {
         "480p" => (854, 480),
         "720p" => (1280, 720),
         "1080p" => (1920, 1080),
+        "2k" => (2560, 1440),
         "4k" => (3840, 2160),
         _ => (1280, 720),
     }
@@ -337,6 +338,8 @@ fn resolution_label(w: u32, h: u32) -> &'static str {
     let max_side = w.max(h);
     if max_side >= 3000 {
         "4k"
+    } else if max_side >= 2000 {
+        "2k"
     } else if max_side >= 1600 {
         "1080p"
     } else if max_side >= 1000 {
@@ -373,7 +376,7 @@ fn apply_control(cfg: &mut Config, msg: &Value) -> bool {
         "resolution" => {
             let value = value.and_then(|v| v.as_str()).unwrap_or("");
             let normalized = match value {
-                "480p" | "720p" | "1080p" | "4k" => value,
+                "480p" | "720p" | "1080p" | "2k" | "4k" => value,
                 _ => return false,
             };
             if normalized != cfg.resolution {

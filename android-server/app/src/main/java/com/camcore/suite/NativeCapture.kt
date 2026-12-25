@@ -401,6 +401,7 @@ class NativeCapture(
             "480p" -> Size(854, 480)
             "720p" -> Size(1280, 720)
             "1080p" -> Size(1920, 1080)
+            "2k" -> Size(2560, 1440)
             "4k" -> Size(3840, 2160)
             else -> Size(1280, 720)
         }
@@ -411,6 +412,7 @@ class NativeCapture(
         val maxSide = maxOf(size.width, size.height)
         return when {
             maxSide >= 3000 -> "4k"
+            maxSide >= 2000 -> "2k"
             maxSide >= 1600 -> "1080p"
             maxSide >= 1000 -> "720p"
             else -> "480p"
@@ -1252,7 +1254,7 @@ class NativeCapture(
 
     private fun calculateBitrate(width: Int, height: Int, fps: Int): Int {
         val pixelsPerSecond = width.toLong() * height.toLong() * fps.coerceIn(1, 60)
-        // ~0,20 bit/pixel: 480p ~2,5 Mbps, 720p ~5,5 Mbps, 1080p ~12,4 Mbps.
+        // ~0,20 bit/pixel: 480p ~2,5 Mbps, 720p ~5,5 Mbps, 1080p ~12,4 Mbps, 2K/4K limitados a 16 Mbps.
         val bps = (pixelsPerSecond * 0.20).toLong()
         return bps.coerceIn(2_000_000L, 16_000_000L).toInt()
     }

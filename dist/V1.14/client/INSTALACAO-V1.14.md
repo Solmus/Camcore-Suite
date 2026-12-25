@@ -1,8 +1,8 @@
 # Camcore Client V1.14 (Rust) — instaladores
 
-Gerado em 2026-12-21. Reescrito em **Rust + Tauri 2 (WebKitGTK)**, mantendo a
-mesma interface visual do cliente Linux anterior e o mesmo protocolo do
-servidor Android/Camcore Server.
+Gerado em 2026-12-25. Reescrito em **Rust + GTK4 nativo**, sem
+WebKitGTK/Tauri, reduzindo o consumo de RAM e mantendo o mesmo protocolo do
+servidor Android/Camcore Server. Inclui a resolução **2K (2560x1440)**.
 
 ## Arquivos desta pasta
 
@@ -16,9 +16,10 @@ servidor Android/Camcore Server.
 | `camcore_client_V1.14_src.tar.gz` | Código-fonte Rust completo (cliente + servidor + UI) |
 | `SHA256SUMS` | Conferência de integridade |
 
-O cliente usa as bibliotecas do sistema **GTK 3** e **WebKitGTK 4.1**
-(`libwebkit2gtk-4.1-0`) e chama `ffmpeg` (preview e câmera virtual) e `adb`
-(USB). O pós-instalação configura o `v4l2loopback` em `/dev/video10`.
+O cliente usa as bibliotecas do sistema **GTK 4** (`libgtk-4-1`) e
+`gdk-pixbuf` e chama `ffmpeg` (preview e câmera virtual) e `adb` (USB).
+A interface é nativa em Rust + GTK4, sem WebKitGTK. O pós-instalação configura o
+`v4l2loopback` em `/dev/video10`.
 
 ## Instalação recomendada
 
@@ -88,9 +89,11 @@ Depois selecione **Camcore Camera** no OBS, Google Meet, Zoom ou Discord.
 
 ## Novidades da V1.14
 
-- **Cliente Linux reescrito em Rust (Tauri 2 + WebKitGTK)**, sem Electron/Node:
-  binário nativo menor, mesma interface HTML/CSS/JS original e a mesma ponte
-  `window.electronAPI` (agora sobre WebSocket local autenticado).
+- **Cliente Linux reescrito em Rust + GTK4 nativo**, sem Electron/Node e sem
+  WebKitGTK/Tauri: binário menor e menor consumo de RAM, com interface GTK4
+  nativa (preview de vídeo, conexão, áudio e câmera virtual).
+- **Resolução 2K (2560x1440)** adicionada ao seletor de resolução do cliente e
+  ao servidor Android/Rust, entre 1080p e 4K.
 - **Servidor Linux em Rust** (`dist/V1.14/server/`): WebSocket 8765,
   descoberta UDP 8766, captura V4L2 (ou `testsrc2`) em H.264 Annex-B e áudio
   PCM 48 kHz via `ffmpeg`, compatível com o protocolo do servidor Android.

@@ -3,7 +3,7 @@
 ## Visão Geral
 O **Camcore Suite** transforma seu smartphone Android em uma webcam e microfone de baixa latência para Linux (OBS Studio, Google Meet, Zoom, Discord), operando via **USB (ADB)** ou **Wi-Fi (Rede Local)**.
 
-Na V1.14 o **cliente Linux** e o **servidor Linux** foram reescritos em **Rust** (cliente com Tauri 2 + WebKitGTK), mantendo a mesma interface visual (`shared-ui/index.html` / `linux-client/ui/index.html`) e o mesmo protocolo do servidor Android.
+Na V1.14 o **cliente Linux** e o **servidor Linux** foram reescritos em **Rust** (cliente com **GTK4 nativo**, sem WebKitGTK/Tauri), mantendo o mesmo protocolo do servidor Android. A interface nativa reduz o consumo de RAM e inclui a resolução **2K (2560x1440)**.
 
 ## Como Usar
 1. **No Android:** Abra o **Camcore Server V1.14** (captura nativa H.264 por hardware; pode trocar de app, usar split screen ou bloquear a tela que ele continua transmitindo; use o botão de lua no topo para apagar a tela e poupar bateria).
@@ -19,10 +19,10 @@ Também é possível usar o **Camcore Server V1.14 para Linux** (Rust, headless)
 - **Encerrar (botão vermelho no final):** Exibe confirmação e encerra ambos os aplicativos (Linux e Android) sem reconexão automática.
 
 ## Novidades da V1.14
-- **Cliente Linux em Rust (Tauri 2 + WebKitGTK)**, sem Electron/Node: binário nativo menor e a mesma interface HTML/CSS/JS original, com a ponte `window.electronAPI` sobre WebSocket local autenticado.
+- **Cliente Linux em Rust + GTK4 nativo**, sem Electron/Node e sem WebKitGTK/Tauri: binário nativo menor, menor consumo de RAM e interface GTK4 nativa (preview de vídeo, conexão, áudio e câmera virtual).
 - **Servidor Linux em Rust**: WebSocket 8765, descoberta UDP 8766, captura V4L2 (ou `testsrc2`) em H.264 Annex-B e áudio PCM 48 kHz via `ffmpeg`.
 - **Servidor Android V1.14 (APK)**: captura nativa Camera2/MediaCodec, assinado com a mesma chave da V1.13.
-- **Janela autoajustável**: ao conectar, a janela do cliente se ajusta automaticamente à proporção do vídeo recebido (retrato ou paisagem), sem deixar bordas pretas laterais.
+- **Resolução 2K (2560x1440)** adicionada ao seletor de resolução do cliente Linux e ao servidor Android/Rust, entre 1080p e 4K.
 - Mantém descoberta automática, USB via ADB, reconexão, câmera virtual `v4l2loopback`, preview H.264 -> MJPEG, estatísticas e todos os controles (resolução, FPS, câmera, vídeo, microfone, rotação, flip, fit, autofoco).
 
 ## Instaladores (V1.14)
@@ -54,7 +54,7 @@ Instruções detalhadas: `dist/V1.14/client/INSTALACAO-V1.14.md` e
 
 ### 1. Cliente e servidor Linux (Rust)
 ```bash
-source ~/.local/bin/livecore-build-env   # sysroot GTK/WebKitGTK no ambiente de build
+source ~/.local/bin/livecore-build-env   # sysroot GTK4 no ambiente de build
 export PATH="$HOME/.cargo/bin:$PATH"
 cd rust
 cargo build --release -p camcore-client -p camcore-server

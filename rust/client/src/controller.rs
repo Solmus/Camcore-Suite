@@ -8,7 +8,6 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, LogicalSize, WebviewWindow};
 use tokio::net::UdpSocket;
 use tokio::process::Command as TokioCommand;
 use tokio::sync::mpsc;
@@ -122,8 +121,6 @@ struct FrameStats {
 }
 
 pub struct Controller {
-    app: AppHandle,
-    window: WebviewWindow,
     bridge: Arc<BridgeShared>,
     event_tx: mpsc::UnboundedSender<AppEvent>,
     ffmpeg_tx: mpsc::UnboundedSender<FfmpegEvent>,
@@ -160,17 +157,12 @@ pub struct Controller {
     preview_synced: bool,
     last_video_size: Option<(u32, u32)>,
     pending_video: i32,
-    window_fit_token: u64,
 
     frame_stats: FrameStats,
-    current_stream_aspect: f64,
-    last_orientation: String,
 }
 
 impl Controller {
     pub async fn new(
-        app: AppHandle,
-        window: WebviewWindow,
         bridge: Arc<BridgeShared>,
         event_tx: mpsc::UnboundedSender<AppEvent>,
         ffmpeg_tx: mpsc::UnboundedSender<FfmpegEvent>,
@@ -229,8 +221,6 @@ impl Controller {
             .unwrap_or_else(|_| DEFAULT_VIRTUAL_DEVICE.to_string());
 
         let mut ctrl = Controller {
-            app,
-            window,
             bridge,
             event_tx: event_tx.clone(),
             ffmpeg_tx,
@@ -281,7 +271,6 @@ impl Controller {
             preview_synced: false,
             last_video_size: None,
             pending_video: 0,
-            window_fit_token: 0,
             frame_stats: FrameStats {
                 video_frames: 0,
                 audio_chunks: 0,
@@ -291,8 +280,6 @@ impl Controller {
                 height: 0,
                 last_at: now_ms(),
             },
-            current_stream_aspect: 16.0 / 9.0,
-            last_orientation: "landscape".into(),
         };
         ctrl.update_virtual_cam_availability(true).await;
         ctrl
@@ -1181,11 +1168,7 @@ impl Controller {
                 self.bridge.send_event("camcore:remote-shutdown", vec![]).await;
                 self.quitting = true;
                 self.cleanup().await;
-                let app = self.app.clone();
-                tokio::spawn(async move {
-                    tokio::time::sleep(Duration::from_millis(100)).await;
-                    app.exit(0);
-                });
+                self.bridge.quit();
             }
             "server_hello" => {
                 let mut device_name_for_status: Option<String> = None;
@@ -1261,9 +1244,7 @@ impl Controller {
                         if let Some(active) = &mut self.active {
                             active.stream_layout = Some(layout.clone());
                         }
-                        if size_changed {
-                            self.maybe_adapt_window_to_stream_aspect(ratio);
-                        }
+                        let _ = size_changed;
                         if orientation_changed {
                             self.bridge.send_event("camcore:stream-orientation", vec![layout]).await;
                         }
@@ -1705,59 +1686,6 @@ impl Controller {
         }
     }
 
-    fn maybe_adapt_window_to_stream_aspect(&mut self, ratio: f64) {
-        if !ratio.is_finite() || ratio <= 0.0 {
-            return;
-        }
-        let active_token = self.active.as_ref().map(|a| a.token).unwrap_or(0);
-        let new_connection = active_token != 0 && self.window_fit_token != active_token;
-        let next_orientation = if ratio >= 1.0 { "landscape" } else { "portrait" };
-        if new_connection
-            || next_orientation != self.last_orientation
-            || (ratio - self.current_stream_aspect).abs() > 0.05
-        {
-            self.adapt_window_to_stream_aspect(ratio);
-            if active_token != 0 {
-                self.window_fit_token = active_token;
-            }
-        }
-    }
-
-    fn adapt_window_to_stream_aspect(&mut self, ratio: f64) {
-        if !ratio.is_finite() || ratio <= 0.0 {
-            return;
-        }
-        if self.window.is_maximized().unwrap_or(false) || self.window.is_fullscreen().unwrap_or(false) {
-            return;
-        }
-        self.current_stream_aspect = ratio;
-        let orientation = if ratio >= 1.0 { "landscape" } else { "portrait" };
-        let scale = self.window.scale_factor().unwrap_or(1.0);
-        let inner = self.window.inner_size().unwrap_or(tauri::PhysicalSize::new(1120, 700));
-        let cur_w = inner.width as f64 / scale;
-        let cur_h = inner.height as f64 / scale;
-        let area = (cur_w * cur_h).max(if orientation == "portrait" { 420.0 * 740.0 } else { 960.0 * 540.0 });
-        let (target_w, target_h) = if orientation == "portrait" {
-            let mut h = (area / ratio).sqrt().clamp(640.0, 920.0).round();
-            let mut w = (h * ratio).round();
-            if w < 360.0 {
-                w = 360.0;
-                h = (w / ratio).round();
-            }
-            (w, h)
-        } else {
-            let mut w = (area * ratio).sqrt().clamp(860.0, 1360.0).round();
-            let mut h = (w / ratio).round();
-            if h < 480.0 {
-                h = 480.0;
-                w = (h * ratio).round();
-            }
-            (w, h)
-        };
-        self.last_orientation = orientation.to_string();
-        let _ = self.window.set_size(LogicalSize::new(target_w, target_h));
-    }
-
     /* --------------------------- Interface IPC ------------------------ */
 
     async fn emit_initial_snapshot(&mut self) {
@@ -1873,12 +1801,7 @@ impl Controller {
                 self.emit_devices().await;
                 Ok(Value::Null)
             }
-            "setStreamAspect" => {
-                if let Some(ratio) = params.get("ratio").and_then(|v| v.as_f64()) {
-                    self.maybe_adapt_window_to_stream_aspect(ratio);
-                }
-                Ok(Value::Null)
-            }
+            "setStreamAspect" => Ok(Value::Null),
             "control" => {
                 if let Some(payload) = params.get("payload") {
                     if payload.is_object() {
@@ -1907,21 +1830,13 @@ impl Controller {
                 self.quitting = true;
                 self.send_json_ws(json!({"type": "shutdown_session"}));
                 self.cleanup().await;
-                let app = self.app.clone();
-                tokio::spawn(async move {
-                    tokio::time::sleep(Duration::from_millis(200)).await;
-                    app.exit(0);
-                });
+                self.bridge.quit();
                 Ok(Value::Null)
             }
             "closeApp" => {
                 self.quitting = true;
                 self.cleanup().await;
-                let app = self.app.clone();
-                tokio::spawn(async move {
-                    tokio::time::sleep(Duration::from_millis(50)).await;
-                    app.exit(0);
-                });
+                self.bridge.quit();
                 Ok(Value::Null)
             }
             other => Err(format!("Comando desconhecido: {other}")),
