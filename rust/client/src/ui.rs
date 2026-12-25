@@ -187,7 +187,7 @@ impl Ui {
         let ui = CURRENT.with(|c| c.borrow().clone());
         if let Some(ui) = ui {
             glib::timeout_add_seconds_local_once(3, move || {
-                let u = ui.borrow();
+                let Ok(u) = ui.try_borrow() else { return; };
                 if u.toast_token == token {
                     u.toast.set_visible(false);
                 }
@@ -273,6 +273,7 @@ impl Ui {
 
         match state {
             "connected" => {
+                self.no_signal_title.set_text("Aguardando vídeo...");
                 self.no_signal_text.set_text(detail);
                 self.no_signal_chip.set_text(
                     device
@@ -280,6 +281,12 @@ impl Ui {
                         .then_some("Conectado")
                         .unwrap_or(device),
                 );
+            }
+            "connecting" => {
+                self.no_signal_title.set_text("Conectando...");
+                self.no_signal_text.set_text(text);
+                self.no_signal_chip.set_text("Conectando");
+                self.no_signal.set_visible(true);
             }
             "error" => {
                 self.no_signal_title.set_text("Não foi possível conectar");
@@ -415,10 +422,18 @@ impl Ui {
         }
         let width = value.get("width").and_then(|v| v.as_u64()).unwrap_or(0);
         let height = value.get("height").and_then(|v| v.as_u64()).unwrap_or(0);
+        // Prefere a resolução/FPS solicitados: logo após um controle o servidor
+        // transmite primeiro o estado antigo do stream enquanto a câmera reinicia.
         let next_res = value
-            .get("resolution")
+            .get("requestedResolution")
             .and_then(|v| v.as_str())
             .filter(|s| known_resolution(s))
+            .or_else(|| {
+                value
+                    .get("resolution")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| known_resolution(s))
+            })
             .map(String::from)
             .or_else(|| infer_resolution_label(width, height).map(String::from));
         if let Some(res) = next_res {
@@ -428,10 +443,15 @@ impl Ui {
                 changed = true;
             }
         }
-        if let Some(fps) = value.get("fps").and_then(|v| {
+        let requested_fps = value.get("requestedFps").and_then(|v| {
             v.as_u64()
                 .or_else(|| v.as_f64().map(|f| f.round() as u64))
-        }) {
+        });
+        let current_fps = value.get("fps").and_then(|v| {
+            v.as_u64()
+                .or_else(|| v.as_f64().map(|f| f.round() as u64))
+        });
+        if let Some(fps) = requested_fps.or(current_fps) {
             let fps = (fps as u32).clamp(1, 60);
             if fps != self.fps && (fps == 30 || fps == 60) {
                 self.fps = fps;
@@ -960,7 +980,7 @@ pub fn start(app: &gtk::Application) {
     {
         let ui = ui.clone();
         res_combo.connect_changed(move |combo| {
-            let mut u = ui.borrow_mut();
+            let Ok(mut u) = ui.try_borrow_mut() else { return; };
             if u.syncing {
                 return;
             }
@@ -976,7 +996,7 @@ pub fn start(app: &gtk::Application) {
     {
         let ui = ui.clone();
         fps_combo.connect_changed(move |combo| {
-            let mut u = ui.borrow_mut();
+            let Ok(mut u) = ui.try_borrow_mut() else { return; };
             if u.syncing {
                 return;
             }
@@ -993,13 +1013,14 @@ pub fn start(app: &gtk::Application) {
     {
         let ui = ui.clone();
         btn_switch.connect_clicked(move |_| {
-            ui.borrow().control(json!({ "action": "switch_camera" }));
+            let Ok(u) = ui.try_borrow() else { return; };
+            u.control(json!({ "action": "switch_camera" }));
         });
     }
     {
         let ui = ui.clone();
         btn_video.connect_clicked(move |_| {
-            let mut u = ui.borrow_mut();
+            let Ok(mut u) = ui.try_borrow_mut() else { return; };
             u.video_enabled = !u.video_enabled;
             u.update_toggles();
             u.control(json!({ "action": "toggle_video" }));
@@ -1008,7 +1029,7 @@ pub fn start(app: &gtk::Application) {
     {
         let ui = ui.clone();
         btn_mic.connect_clicked(move |_| {
-            let mut u = ui.borrow_mut();
+            let Ok(mut u) = ui.try_borrow_mut() else { return; };
             u.audio_enabled = !u.audio_enabled;
             u.update_toggles();
             u.control(json!({ "action": "toggle_audio" }));
@@ -1017,7 +1038,7 @@ pub fn start(app: &gtk::Application) {
     {
         let ui = ui.clone();
         btn_af.connect_clicked(move |_| {
-            let mut u = ui.borrow_mut();
+            let Ok(mut u) = ui.try_borrow_mut() else { return; };
             u.control(json!({ "action": "autofocus" }));
             u.show_toast("Foco automático");
         });
@@ -1025,7 +1046,7 @@ pub fn start(app: &gtk::Application) {
     {
         let ui = ui.clone();
         btn_auto_rot.connect_clicked(move |_| {
-            let mut u = ui.borrow_mut();
+            let Ok(mut u) = ui.try_borrow_mut() else { return; };
             u.auto_rotate = !u.auto_rotate;
             u.update_toggles();
             let value = u.auto_rotate;
@@ -1035,7 +1056,7 @@ pub fn start(app: &gtk::Application) {
     {
         let ui = ui.clone();
         btn_flip_h.connect_clicked(move |_| {
-            let mut u = ui.borrow_mut();
+            let Ok(mut u) = ui.try_borrow_mut() else { return; };
             u.flip_h = !u.flip_h;
             u.update_toggles();
             let value = u.flip_h;
@@ -1045,7 +1066,7 @@ pub fn start(app: &gtk::Application) {
     {
         let ui = ui.clone();
         btn_flip_v.connect_clicked(move |_| {
-            let mut u = ui.borrow_mut();
+            let Ok(mut u) = ui.try_borrow_mut() else { return; };
             u.flip_v = !u.flip_v;
             u.update_toggles();
             let value = u.flip_v;
@@ -1055,7 +1076,7 @@ pub fn start(app: &gtk::Application) {
     {
         let ui = ui.clone();
         btn_fit.connect_clicked(move |_| {
-            let mut u = ui.borrow_mut();
+            let Ok(mut u) = ui.try_borrow_mut() else { return; };
             u.fit_contain = !u.fit_contain;
             u.update_toggles();
             let value = u.fit_contain;
@@ -1066,7 +1087,7 @@ pub fn start(app: &gtk::Application) {
         let ui = ui.clone();
         let window = window.clone();
         btn_exit.connect_clicked(move |_| {
-            let u = ui.borrow();
+            let Ok(u) = ui.try_borrow() else { return; };
             show_exit_modal(&u.window, &u.cmd_tx);
             let _ = &window;
         });
@@ -1075,7 +1096,7 @@ pub fn start(app: &gtk::Application) {
     {
         let ui = ui.clone();
         connect_btn.connect_clicked(move |_| {
-            let u = ui.borrow();
+            let Ok(u) = ui.try_borrow() else { return; };
             if u.gear_popover.is_visible() {
                 u.gear_popover.popdown();
             }
@@ -1089,7 +1110,7 @@ pub fn start(app: &gtk::Application) {
     {
         let ui = ui.clone();
         gear_btn.connect_clicked(move |_| {
-            let u = ui.borrow();
+            let Ok(u) = ui.try_borrow() else { return; };
             if u.connect_popover.is_visible() {
                 u.connect_popover.popdown();
             }
@@ -1103,7 +1124,7 @@ pub fn start(app: &gtk::Application) {
     {
         let ui = ui.clone();
         auto_switch.connect_active_notify(move |sw| {
-            let mut u = ui.borrow_mut();
+            let Ok(mut u) = ui.try_borrow_mut() else { return; };
             if u.syncing {
                 return;
             }
@@ -1119,7 +1140,7 @@ pub fn start(app: &gtk::Application) {
     {
         let ui = ui.clone();
         refresh_btn.connect_clicked(move |_| {
-            let mut u = ui.borrow_mut();
+            let Ok(mut u) = ui.try_borrow_mut() else { return; };
             u.send("refresh", Value::Null);
             u.show_toast("Procurando dispositivos...");
         });
@@ -1127,7 +1148,7 @@ pub fn start(app: &gtk::Application) {
     {
         let ui = ui.clone();
         let connect_manual = move || {
-            let mut u = ui.borrow_mut();
+            let Ok(mut u) = ui.try_borrow_mut() else { return; };
             let value = u.manual_entry.text().trim().to_string();
             if value.is_empty() {
                 return;
@@ -1144,7 +1165,7 @@ pub fn start(app: &gtk::Application) {
     {
         let ui = ui.clone();
         disconnect_btn.connect_clicked(move |_| {
-            let u = ui.borrow_mut();
+            let Ok(u) = ui.try_borrow() else { return; };
             u.send("disconnect", Value::Null);
             u.connect_popover.popdown();
         });
@@ -1152,7 +1173,7 @@ pub fn start(app: &gtk::Application) {
     {
         let ui = ui.clone();
         volume_scale.connect_value_changed(move |scale| {
-            let mut u = ui.borrow_mut();
+            let Ok(mut u) = ui.try_borrow_mut() else { return; };
             let value = scale.value().round().clamp(0.0, 100.0) as u8;
             if value != u.volume {
                 u.volume = value;
@@ -1164,7 +1185,7 @@ pub fn start(app: &gtk::Application) {
     {
         let ui = ui.clone();
         mute_btn.connect_clicked(move |_| {
-            let mut u = ui.borrow_mut();
+            let Ok(mut u) = ui.try_borrow_mut() else { return; };
             u.muted = !u.muted;
             u.audio.set_muted(u.muted);
             u.update_toggles();
@@ -1175,7 +1196,7 @@ pub fn start(app: &gtk::Application) {
     {
         let ui = ui.clone();
         vcam_btn.connect_clicked(move |_| {
-            let mut u = ui.borrow_mut();
+            let Ok(mut u) = ui.try_borrow_mut() else { return; };
             let id = u.invoke("enableVirtualCam", Value::Null);
             let _ = id;
             u.gear_popover.popdown();
@@ -1184,7 +1205,8 @@ pub fn start(app: &gtk::Application) {
     {
         let ui = ui.clone();
         contrib_btn.connect_clicked(move |_| {
-            ui.borrow().send(
+            let Ok(u) = ui.try_borrow() else { return; };
+            u.send(
                 "openExternal",
                 json!({ "url": "https://nubank.com.br/cobrar/d3f480/6afa139c-effe-4354-b8ea-a24f342aba33" }),
             );
@@ -1193,7 +1215,8 @@ pub fn start(app: &gtk::Application) {
     {
         let ui = ui.clone();
         report_btn.connect_clicked(move |_| {
-            ui.borrow().send(
+            let Ok(u) = ui.try_borrow() else { return; };
+            u.send(
                 "openExternal",
                 json!({ "url": "https://github.com/Solmus/Camcore-Suite" }),
             );
@@ -1202,7 +1225,7 @@ pub fn start(app: &gtk::Application) {
     {
         let ui = ui.clone();
         about_btn.connect_clicked(move |_| {
-            let u = ui.borrow();
+            let Ok(u) = ui.try_borrow() else { return; };
             show_about_modal(&u.window);
             u.gear_popover.popdown();
         });
@@ -1210,7 +1233,7 @@ pub fn start(app: &gtk::Application) {
     {
         let ui = ui.clone();
         readme_btn.connect_clicked(move |_| {
-            let u = ui.borrow();
+            let Ok(u) = ui.try_borrow() else { return; };
             show_readme_modal(&u.window, &u.cmd_tx);
             u.gear_popover.popdown();
         });

@@ -818,6 +818,9 @@ impl Controller {
                 "-n",
                 "com.camcore.suite/.MainActivity",
             ]);
+            cmd.stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null());
             cmd.kill_on_drop(true);
             let _ = timeout(Duration::from_millis(8000), cmd.status()).await;
         });
@@ -919,14 +922,34 @@ impl Controller {
             version: None,
             last_seen: 0,
         });
-        self.set_status(
-            "error",
-            "Não foi possível conectar",
-            error,
-            Some(device.transport.clone()),
-            Some(device.name.clone()),
-        )
-        .await;
+        let quiet = self.auto_connect
+            && !self.user_disconnected
+            && !self.manual_selection
+            && self.reconnect_attempts < 2;
+        if quiet {
+            let name = if device.name.is_empty() {
+                device.ip.clone()
+            } else {
+                device.name.clone()
+            };
+            self.set_status(
+                "connecting",
+                format!("Conectando a {name}..."),
+                "Aguardando o servidor Android...",
+                Some(device.transport.clone()),
+                Some(device.name.clone()),
+            )
+            .await;
+        } else {
+            self.set_status(
+                "error",
+                "Não foi possível conectar",
+                error,
+                Some(device.transport.clone()),
+                Some(device.name.clone()),
+            )
+            .await;
+        }
         if device.transport == "usb" {
             if let Some(serial) = &device.serial {
                 self.launch_android_app(serial);
@@ -949,14 +972,34 @@ impl Controller {
                 version: None,
                 last_seen: 0,
             });
-            self.set_status(
-                "error",
-                "Não foi possível conectar",
-                "Falha de conexão",
-                Some(device.transport.clone()),
-                Some(device.name.clone()),
-            )
-            .await;
+            let quiet = self.auto_connect
+                && !self.user_disconnected
+                && !self.manual_selection
+                && self.reconnect_attempts < 2;
+            if quiet {
+                let name = if device.name.is_empty() {
+                    device.ip.clone()
+                } else {
+                    device.name.clone()
+                };
+                self.set_status(
+                    "connecting",
+                    format!("Conectando a {name}..."),
+                    "Aguardando o servidor Android...",
+                    Some(device.transport.clone()),
+                    Some(device.name.clone()),
+                )
+                .await;
+            } else {
+                self.set_status(
+                    "error",
+                    "Não foi possível conectar",
+                    "Falha de conexão",
+                    Some(device.transport.clone()),
+                    Some(device.name.clone()),
+                )
+                .await;
+            }
             if device.transport == "usb" {
                 if let Some(serial) = &device.serial {
                     self.launch_android_app(serial);
@@ -1000,7 +1043,14 @@ impl Controller {
         self.next_reconnect_token += 1;
         let token = self.next_reconnect_token;
         self.reconnect_attempts = (self.reconnect_attempts + 1).min(10);
-        let delay = (1500 + self.reconnect_attempts * 500).min(5000) as u64;
+        // No arranque a câmera do celular pode levar alguns instantes para abrir
+        // o WebSocket; tenta logo nas primeiras vezes e depois desacelera.
+        let delay = match self.reconnect_attempts {
+            1 => 500,
+            2 => 1000,
+            3 => 1500,
+            _ => (1500 + self.reconnect_attempts * 500).min(5000),
+        } as u64;
         let ev_tx = self.event_tx.clone();
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(delay)).await;
@@ -1262,13 +1312,15 @@ impl Controller {
                     .unwrap_or_default();
                 if camera_ready {
                     let res = msg
-                        .get("resolution")
+                        .get("requestedResolution")
                         .and_then(|v| v.as_str())
+                        .or_else(|| msg.get("resolution").and_then(|v| v.as_str()))
                         .map(|r| format!(" • {}", r.to_uppercase()))
                         .unwrap_or_default();
                     let fps = msg
-                        .get("fps")
+                        .get("requestedFps")
                         .and_then(|v| v.as_u64())
+                        .or_else(|| msg.get("fps").and_then(|v| v.as_u64()))
                         .map(|f| format!(" • {f} fps"))
                         .unwrap_or_default();
                     self.set_status(
