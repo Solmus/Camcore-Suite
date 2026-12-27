@@ -8,8 +8,8 @@ pub const PROTOCOL_VERSION: u32 = 2;
 pub const MEDIA_VIDEO: u8 = 1;
 pub const MEDIA_AUDIO: u8 = 2;
 pub const MEDIA_H264: u8 = 3;
-pub const APP_NAME: &str = "Camcore Client V1.15";
-pub const APP_VERSION: &str = "1.15.0";
+pub const APP_NAME: &str = "Camcore Client V1.16";
+pub const APP_VERSION: &str = "1.16.0";
 pub const DEFAULT_VIRTUAL_DEVICE: &str = "/dev/video10";
 
 pub fn now_ms() -> u64 {
@@ -243,10 +243,22 @@ pub struct Settings {
     pub auto_connect: bool,
     #[serde(rename = "lastTarget", default)]
     pub last_target: Option<SavedTarget>,
+    #[serde(rename = "updateFrequency", default = "default_update_frequency")]
+    pub update_frequency: String,
+    #[serde(rename = "updateNotify", default = "default_true")]
+    pub update_notify: bool,
+    #[serde(rename = "updateSkippedVersion", default)]
+    pub update_skipped_version: Option<String>,
+    #[serde(rename = "updateLastCheck", default)]
+    pub update_last_check: u64,
 }
 
 fn default_true() -> bool {
     true
+}
+
+fn default_update_frequency() -> String {
+    "daily".into()
 }
 
 impl Default for Settings {
@@ -254,13 +266,17 @@ impl Default for Settings {
         Settings {
             auto_connect: true,
             last_target: None,
+            update_frequency: default_update_frequency(),
+            update_notify: true,
+            update_skipped_version: None,
+            update_last_check: 0,
         }
     }
 }
 
 pub fn settings_path() -> std::path::PathBuf {
     let base = dirs::config_dir().unwrap_or_else(|| std::path::PathBuf::from("."));
-    base.join("camcore-client-v1.15").join("camcore-settings.json")
+    base.join("camcore-client-v1.16").join("camcore-settings.json")
 }
 
 pub fn legacy_settings_paths() -> Vec<std::path::PathBuf> {
@@ -268,6 +284,7 @@ pub fn legacy_settings_paths() -> Vec<std::path::PathBuf> {
         return Vec::new();
     };
     vec![
+        base.join("camcore-client-v1.15").join("camcore-settings.json"),
         base.join("camcore-client-v1.14").join("camcore-settings.json"),
         base.join("Camcore Client V1.13").join("camcore-settings.json"),
     ]

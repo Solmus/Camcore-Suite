@@ -2,6 +2,7 @@ use crate::audio::AudioPlayer;
 use crate::bridge::{BridgeRequest, BridgeShared};
 use crate::ffmpeg::{self, FfmpegEvent};
 use crate::net::*;
+use crate::update::{self, AssetKind, DownloadedUpdate, ReleaseInfo};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -28,6 +29,8 @@ pub enum AppEvent {
     Ffmpeg(FfmpegEvent),
     ReconnectTick { token: u64 },
     VcamProbe { ok: bool, available: bool, message: String, reply_id: Option<u64> },
+    UpdateChecked { result: Result<ReleaseInfo, String>, manual: bool },
+    UpdateDownloaded { result: Result<DownloadedUpdate, String> },
 }
 
 pub enum AdbSweepResult {
@@ -140,6 +143,17 @@ pub struct Controller {
     reconnect_attempts: u32,
     locked_target: Option<Device>,
     auto_connect: bool,
+    update_frequency: String,
+    update_notify: bool,
+    update_skipped_version: Option<String>,
+    update_last_check: u64,
+    update_checking: bool,
+    update_downloading: bool,
+    update_release: Option<ReleaseInfo>,
+    update_phase: String,
+    update_message: String,
+    update_ready_path: Option<PathBuf>,
+    update_ready_restart: bool,
     user_disconnected: bool,
     manual_selection: bool,
     quitting: bool,
@@ -249,6 +263,17 @@ impl Controller {
             reconnect_attempts: 0,
             locked_target,
             auto_connect: settings.auto_connect,
+            update_frequency: settings.update_frequency,
+            update_notify: settings.update_notify,
+            update_skipped_version: settings.update_skipped_version,
+            update_last_check: settings.update_last_check,
+            update_checking: false,
+            update_downloading: false,
+            update_release: None,
+            update_phase: "idle".into(),
+            update_message: "Ainda não verificado".into(),
+            update_ready_path: None,
+            update_ready_restart: false,
             user_disconnected: false,
             manual_selection: false,
             quitting: false,
@@ -295,7 +320,8 @@ impl Controller {
         let mut sweep_tick = interval(Duration::from_millis(5000));
         let mut adb_tick = interval(Duration::from_millis(3000));
         let mut stats_tick = interval(Duration::from_millis(1000));
-        for tick in [&mut discovery_tick, &mut sweep_tick, &mut adb_tick, &mut stats_tick] {
+        let mut update_tick = interval(Duration::from_secs(1800));
+        for tick in [&mut discovery_tick, &mut sweep_tick, &mut adb_tick, &mut stats_tick, &mut update_tick] {
             tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
         }
 
@@ -329,6 +355,9 @@ impl Controller {
                 }
                 _ = stats_tick.tick() => {
                     self.emit_stats().await;
+                }
+                _ = update_tick.tick() => {
+                    self.maybe_check_update(false).await;
                 }
             }
         }
@@ -453,7 +482,196 @@ impl Controller {
                     self.bridge.send_response(id, Ok(result)).await;
                 }
             }
+            AppEvent::UpdateChecked { result, manual } => {
+                self.update_checking = false;
+                match result {
+                    Ok(release) => {
+                        self.update_last_check = update::now_secs();
+                        self.save_settings();
+                        if update::is_newer(&release.version, APP_VERSION) {
+                            let skipped = self
+                                .update_skipped_version
+                                .as_deref()
+                                .map(|v| v == release.version)
+                                .unwrap_or(false);
+                            self.update_phase = "available".into();
+                            self.update_message = format!("Versão {} disponível para instalação", release.tag);
+                            let prompt = manual || (self.update_notify && !skipped);
+                            self.update_release = Some(release);
+                            self.emit_update(prompt, manual).await;
+                        } else {
+                            self.update_release = None;
+                            self.update_phase = "up_to_date".into();
+                            self.update_message = format!(
+                                "Você está na versão mais recente ({})",
+                                APP_VERSION
+                            );
+                            self.emit_update(false, manual).await;
+                        }
+                    }
+                    Err(err) => {
+                        self.update_phase = "error".into();
+                        self.update_message = format!("Não foi possível verificar atualizações: {err}");
+                        self.emit_update(false, manual).await;
+                    }
+                }
+            }
+            AppEvent::UpdateDownloaded { result } => {
+                self.update_downloading = false;
+                match result {
+                    Ok(download) => {
+                        self.update_release = None;
+                        self.update_phase = "ready".into();
+                        self.update_ready_path = Some(download.path.clone());
+                        self.update_ready_restart = download.replaced_running;
+                        match download.kind {
+                            AssetKind::AppImage if download.replaced_running => {
+                                self.update_message = format!(
+                                    "Atualização {} instalada. Feche e abra o Camcore novamente.",
+                                    download.version
+                                );
+                            }
+                            AssetKind::AppImage => {
+                                self.update_message = format!(
+                                    "AppImage {} baixado em {}",
+                                    download.version,
+                                    download.path.display()
+                                );
+                                let parent = download.path.parent().map(|p| p.to_path_buf());
+                                if let Some(parent) = parent {
+                                    toggle_open_path(parent);
+                                }
+                            }
+                            AssetKind::Deb | AssetKind::Rpm => {
+                                self.update_message = format!(
+                                    "Instalador {} baixado em {}. Abrindo o instalador do sistema...",
+                                    download.version,
+                                    download.path.display()
+                                );
+                                toggle_open_path(download.path.clone());
+                            }
+                            AssetKind::Sh => {
+                                self.update_message = format!(
+                                    "Instalador {} baixado em {}. Abra a pasta para executá-lo.",
+                                    download.version,
+                                    download.path.display()
+                                );
+                                let parent = download.path.parent().map(|p| p.to_path_buf());
+                                if let Some(parent) = parent {
+                                    toggle_open_path(parent);
+                                }
+                            }
+                        }
+                        self.emit_update(false, false).await;
+                    }
+                    Err(err) => {
+                        self.update_phase = "error".into();
+                        self.update_message = format!("Falha ao baixar atualização: {err}");
+                        self.emit_update(false, false).await;
+                    }
+                }
+            }
         }
+    }
+
+    /* ------------------------- Atualizações -------------------------- */
+
+    fn update_json(&self, prompt: bool, manual: bool) -> Value {
+        let available = self.update_release.as_ref();
+        json!({
+            "phase": self.update_phase,
+            "message": self.update_message,
+            "checking": self.update_checking,
+            "downloading": self.update_downloading,
+            "currentVersion": APP_VERSION,
+            "availableVersion": available.map(|r| r.version.clone()),
+            "availableTag": available.map(|r| r.tag.clone()),
+            "notes": available.map(|r| r.notes.clone()).unwrap_or_default(),
+            "htmlUrl": available.map(|r| r.html_url.clone()).unwrap_or_else(|| update::RELEASES_URL.to_string()),
+            "frequency": self.update_frequency,
+            "notify": self.update_notify,
+            "lastCheck": self.update_last_check,
+            "readyPath": self.update_ready_path.as_ref().map(|p| p.display().to_string()),
+            "restartRequired": self.update_ready_restart,
+            "prompt": prompt,
+            "manual": manual,
+        })
+    }
+
+    async fn emit_update(&self, prompt: bool, manual: bool) {
+        self.bridge
+            .send_event("camcore:update", vec![self.update_json(prompt, manual)])
+            .await;
+    }
+
+    async fn maybe_check_update(&mut self, manual: bool) {
+        if self.update_checking || self.update_downloading {
+            return;
+        }
+        if !manual {
+            let interval_secs: u64 = match self.update_frequency.as_str() {
+                "daily" => 24 * 60 * 60,
+                "weekly" => 7 * 24 * 60 * 60,
+                "monthly" => 30 * 24 * 60 * 60,
+                "never" => return,
+                _ => 24 * 60 * 60,
+            };
+            if self.update_last_check > 0
+                && update::now_secs().saturating_sub(self.update_last_check) < interval_secs
+            {
+                return;
+            }
+        }
+        self.update_checking = true;
+        self.update_phase = "checking".into();
+        self.update_message = "Verificando atualizações...".into();
+        self.emit_update(false, manual).await;
+        let ev_tx = self.event_tx.clone();
+        tokio::spawn(async move {
+            let result = update::fetch_latest_release().await;
+            let _ = ev_tx.send(AppEvent::UpdateChecked { result, manual });
+        });
+    }
+
+    async fn start_update_download(&mut self) -> Result<(), String> {
+        if self.update_downloading {
+            return Ok(());
+        }
+        let Some(release) = self.update_release.clone() else {
+            return Err("Nenhuma atualização disponível para baixar.".into());
+        };
+        let kind = update::detect_asset_kind();
+        let Some(asset) = update::select_client_asset(&release, kind).cloned() else {
+            return Err(format!(
+                "Arquivo de atualização ({}) não encontrado na release {}.",
+                kind.extension(),
+                release.tag
+            ));
+        };
+        self.update_downloading = true;
+        self.update_phase = "downloading".into();
+        self.update_message = format!("Baixando {}...", asset.name);
+        self.emit_update(false, false).await;
+        let ev_tx = self.event_tx.clone();
+        let version = release.version.clone();
+        let release_for_download = release.clone();
+        tokio::spawn(async move {
+            let result = async {
+                let downloaded =
+                    update::download_and_verify(&release_for_download, &asset, kind).await?;
+                let (path, replaced_running) =
+                    update::install_downloaded_asset(kind, &downloaded)?;
+                Ok(DownloadedUpdate {
+                    path,
+                    kind,
+                    replaced_running,
+                    version,
+                })
+            }
+            .await;
+            let _ = ev_tx.send(AppEvent::UpdateDownloaded { result });
+        });
+        Ok(())
     }
 
     /* ------------------------- Descoberta UDP ------------------------- */
@@ -1750,6 +1968,10 @@ impl Controller {
         let settings = Settings {
             auto_connect: self.auto_connect,
             last_target,
+            update_frequency: self.update_frequency.clone(),
+            update_notify: self.update_notify,
+            update_skipped_version: self.update_skipped_version.clone(),
+            update_last_check: self.update_last_check,
         };
         if let Some(parent) = self.settings_path.parent() {
             let _ = std::fs::create_dir_all(parent);
@@ -1768,6 +1990,7 @@ impl Controller {
         self.bridge
             .send_event("camcore:auto", vec![json!(self.auto_connect)])
             .await;
+        self.emit_update(false, false).await;
         self.bridge.send_event("camcore:active", vec![self.active_json()]).await;
         if let Some(active) = &self.active {
             if let Some(status) = &active.producer_status {
@@ -1787,6 +2010,7 @@ impl Controller {
             if self.auto_connect && !self.user_disconnected && self.active.is_none() && self.connecting.is_none() {
                 self.maybe_auto_connect().await;
             }
+            self.maybe_check_update(false).await;
             return;
         }
         if req.method == "enableVirtualCam" {
@@ -1885,6 +2109,56 @@ impl Controller {
             }
             "ackFrame" => {
                 self.pending_video = (self.pending_video - 1).max(0);
+                Ok(Value::Null)
+            }
+            "checkUpdate" => {
+                let manual = params
+                    .get("manual")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true);
+                self.maybe_check_update(manual).await;
+                Ok(Value::Null)
+            }
+            "downloadUpdate" => {
+                self.start_update_download().await?;
+                Ok(Value::Null)
+            }
+            "setUpdateFrequency" => {
+                let value = params
+                    .get("value")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("daily");
+                if !matches!(value, "daily" | "weekly" | "monthly" | "never") {
+                    return Err("Frequência de atualização inválida".into());
+                }
+                self.update_frequency = value.to_string();
+                self.save_settings();
+                self.emit_update(false, false).await;
+                if value != "never" {
+                    self.maybe_check_update(false).await;
+                }
+                Ok(Value::Null)
+            }
+            "setUpdateNotify" => {
+                let value = params
+                    .get("value")
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(true);
+                self.update_notify = value;
+                self.save_settings();
+                self.emit_update(false, false).await;
+                Ok(Value::Null)
+            }
+            "skipUpdate" => {
+                let version = params
+                    .get("version")
+                    .and_then(|v| v.as_str())
+                    .map(String::from)
+                    .or_else(|| self.update_release.as_ref().map(|r| r.version.clone()));
+                if let Some(version) = version {
+                    self.update_skipped_version = Some(version);
+                    self.save_settings();
+                }
                 Ok(Value::Null)
             }
             "openExternal" => {
@@ -2008,6 +2282,18 @@ impl Controller {
         self.stop_preview();
         self.remove_all_forwards();
     }
+}
+
+fn toggle_open_path(path: PathBuf) {
+    tokio::spawn(async move {
+        let mut cmd = TokioCommand::new("xdg-open");
+        cmd.arg(&path);
+        cmd.stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        cmd.kill_on_drop(true);
+        let _ = timeout(Duration::from_millis(8000), cmd.status()).await;
+    });
 }
 
 async fn ws_task(

@@ -50,11 +50,11 @@ for size in (16, 24, 32, 48, 64, 128, 256, 512):
     d = os.path.join(dest, 'usr/share/icons/hicolor', f'{size}x{size}', 'apps')
     os.makedirs(d, exist_ok=True)
     out = im.resize((size, size), Image.LANCZOS)
-    path = os.path.join(d, 'camcore-client.png')
+    path = os.path.join(d, 'com.camcore.client.png')
     out.save(path, optimize=True)
     os.chmod(path, 0o644)
 os.makedirs(os.path.join(dest, 'usr/share/pixmaps'), exist_ok=True)
-pixmap = os.path.join(dest, 'usr/share/pixmaps/camcore-client.png')
+pixmap = os.path.join(dest, 'usr/share/pixmaps/com.camcore.client.png')
 im.resize((512, 512), Image.LANCZOS).save(pixmap, optimize=True)
 os.chmod(pixmap, 0o644)
 PY
@@ -66,7 +66,7 @@ PY
 CLIENT_COMMON="$BUILD/client-common"
 mkdir -p "$CLIENT_COMMON"
 
-cat > "$CLIENT_COMMON/camcore-client.desktop" <<'EOF'
+cat > "$CLIENT_COMMON/com.camcore.client.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
 Version=1.0
@@ -74,15 +74,15 @@ Name=Camcore Client V1.15
 GenericName=Webcam Client
 Comment=Webcam e microfone do smartphone Android para Linux
 Exec="/opt/Camcore Client V1.15/camcore-client" %U
-Icon=camcore-client
+Icon=com.camcore.client
 Terminal=false
 Categories=AudioVideo;Network;
 Keywords=camcore;webcam;camera;video;android;obs;rust;
 StartupNotify=true
-StartupWMClass=camcore-client
+StartupWMClass=com.camcore.client
 NoDisplay=false
 EOF
-desktop-file-validate "$CLIENT_COMMON/camcore-client.desktop"
+desktop-file-validate "$CLIENT_COMMON/com.camcore.client.desktop"
 
 cat > "$CLIENT_COMMON/postinst" <<'EOF'
 #!/bin/sh
@@ -90,7 +90,7 @@ cat > "$CLIENT_COMMON/postinst" <<'EOF'
 set +e
 
 APP_DIR="/opt/Camcore Client V1.15"
-APP_DESKTOP="/usr/share/applications/camcore-client.desktop"
+APP_DESKTOP="/usr/share/applications/com.camcore.client.desktop"
 
 # Limpeza de versoes anteriores.
 for old_dir in \
@@ -109,9 +109,11 @@ do
 done
 
 rm -f \
+    /usr/share/applications/camcore-client.desktop \
     /usr/share/applications/camcore-suite.desktop \
     /usr/share/applications/camcore-linux-client.desktop \
     /usr/share/applications/camcore-suite.desktop.bak \
+    /usr/share/pixmaps/camcore-client.png \
     /usr/local/bin/camcore-suite \
     /usr/local/bin/camcore-linux-client 2>/dev/null
 
@@ -124,7 +126,7 @@ for home in /home/*; do
 done
 
 find /usr/share/icons/hicolor -type f \
-    \( -name 'camcore-suite.png' -o -name 'camcore-linux-client.png' \) \
+    \( -name 'camcore-client.png' -o -name 'camcore-suite.png' -o -name 'camcore-linux-client.png' \) \
     -delete 2>/dev/null
 
 if [ -d "$APP_DIR" ]; then
@@ -176,8 +178,8 @@ if [ -f "$APP_DESKTOP" ]; then
     grep -q '^NoDisplay=' "$APP_DESKTOP" || echo 'NoDisplay=false' >> "$APP_DESKTOP"
     grep -q '^StartupNotify=' "$APP_DESKTOP" || echo 'StartupNotify=true' >> "$APP_DESKTOP"
     grep -q '^Terminal=' "$APP_DESKTOP" || echo 'Terminal=false' >> "$APP_DESKTOP"
-    grep -q '^StartupWMClass=' "$APP_DESKTOP" || echo 'StartupWMClass=camcore-client' >> "$APP_DESKTOP"
-    grep -q '^Icon=' "$APP_DESKTOP" || echo 'Icon=camcore-client' >> "$APP_DESKTOP"
+    grep -q '^StartupWMClass=' "$APP_DESKTOP" || echo 'StartupWMClass=com.camcore.client' >> "$APP_DESKTOP"
+    grep -q '^Icon=' "$APP_DESKTOP" || echo 'Icon=com.camcore.client' >> "$APP_DESKTOP"
     grep -q '^Keywords=' "$APP_DESKTOP" || echo 'Keywords=camcore;webcam;camera;video;android;obs;rust;' >> "$APP_DESKTOP"
 fi
 
@@ -245,7 +247,7 @@ log "Gerando .deb do cliente..."
 CDEB="$BUILD/client-deb"
 mkdir -p "$CDEB/DEBIAN" "$CDEB/opt/Camcore Client V1.15"
 install -m 755 "$CLIENT_BIN" "$CDEB/opt/Camcore Client V1.15/camcore-client"
-install -D -m 644 "$CLIENT_COMMON/camcore-client.desktop" "$CDEB/usr/share/applications/camcore-client.desktop"
+install -D -m 644 "$CLIENT_COMMON/com.camcore.client.desktop" "$CDEB/usr/share/applications/com.camcore.client.desktop"
 gen_icons "$CDEB"
 chmod -R a+rX,go-w "$CDEB"
 install -m 755 "$CLIENT_COMMON/postinst" "$CDEB/DEBIAN/postinst"
@@ -279,10 +281,10 @@ APPDIR="$BUILD/CamcoreClient.AppDir"
 mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications"
 install -m 755 "$CLIENT_BIN" "$APPDIR/camcore-client"
 install -m 755 "$CLIENT_BIN" "$APPDIR/usr/bin/camcore-client"
-install -m 644 "$CLIENT_COMMON/camcore-client.desktop" "$APPDIR/camcore-client.desktop"
-install -m 644 "$CLIENT_COMMON/camcore-client.desktop" "$APPDIR/usr/share/applications/camcore-client.desktop"
-cp "$ICON_SRC" "$APPDIR/camcore-client.png"
-cp "$SVG_SRC" "$APPDIR/camcore-client.svg"
+install -m 644 "$CLIENT_COMMON/com.camcore.client.desktop" "$APPDIR/com.camcore.client.desktop"
+install -m 644 "$CLIENT_COMMON/com.camcore.client.desktop" "$APPDIR/usr/share/applications/com.camcore.client.desktop"
+cp "$ICON_SRC" "$APPDIR/com.camcore.client.png"
+cp "$SVG_SRC" "$APPDIR/com.camcore.client.svg"
 gen_icons "$APPDIR"
 cat > "$APPDIR/AppRun" <<'EOF'
 #!/bin/sh
@@ -315,8 +317,10 @@ set -Eeuo pipefail
 
 APP_NAME="Camcore Client V1.15"
 APP_ID="camcore-client"
+APP_DESKTOP_ID="com.camcore.client"
+APP_ICON="com.camcore.client"
 APP_DIR="/opt/Camcore Client V1.15"
-DESKTOP_FILE="/usr/share/applications/${APP_ID}.desktop"
+DESKTOP_FILE="/usr/share/applications/${APP_DESKTOP_ID}.desktop"
 WRAPPER="/usr/local/bin/${APP_ID}"
 MARKER="__CAMCORE_PAYLOAD_BELOW__"
 
@@ -338,9 +342,9 @@ fi
 if [ "${1:-}" = "--uninstall" ]; then
     log "Removendo o ${APP_NAME}..."
     rm -rf "$APP_DIR" 2>/dev/null || true
-    rm -f "$DESKTOP_FILE" "$WRAPPER" 2>/dev/null || true
-    find /usr/share/icons/hicolor -type f -name "${APP_ID}.png" -delete 2>/dev/null || true
-    rm -f "/usr/share/pixmaps/${APP_ID}.png" 2>/dev/null || true
+    rm -f "$DESKTOP_FILE" "/usr/share/applications/${APP_ID}.desktop" "$WRAPPER" 2>/dev/null || true
+    find /usr/share/icons/hicolor -type f \( -name "${APP_ICON}.png" -o -name "${APP_ID}.png" \) -delete 2>/dev/null || true
+    rm -f "/usr/share/pixmaps/${APP_ICON}.png" "/usr/share/pixmaps/${APP_ID}.png" 2>/dev/null || true
     rm -f /etc/udev/rules.d/99-camcore-video.rules 2>/dev/null || true
     rm -f /etc/modules-load.d/camcore-v4l2loopback.conf 2>/dev/null || true
     rm -f /etc/modprobe.d/camcore-v4l2loopback.conf 2>/dev/null || true
@@ -399,8 +403,10 @@ do
     rm -rf "$old_dir" 2>/dev/null || true
 done
 rm -f \
+    /usr/share/applications/camcore-client.desktop \
     /usr/share/applications/camcore-suite.desktop \
     /usr/share/applications/camcore-linux-client.desktop \
+    /usr/share/pixmaps/camcore-client.png \
     /usr/local/bin/camcore-suite \
     /usr/local/bin/camcore-linux-client 2>/dev/null || true
 for home in /home/*; do
@@ -411,7 +417,7 @@ for home in /home/*; do
         "$home/Desktop/camcore-suite.desktop" 2>/dev/null || true
 done
 find /usr/share/icons/hicolor -type f \
-    \( -name 'camcore-suite.png' -o -name 'camcore-linux-client.png' \) \
+    \( -name 'camcore-client.png' -o -name 'camcore-suite.png' -o -name 'camcore-linux-client.png' \) \
     -delete 2>/dev/null || true
 
 log "Instalando em $APP_DIR ..."
@@ -429,9 +435,9 @@ if [ -d "$APP_DIR/usr/share/icons/hicolor" ]; then
     chmod 755 /usr/share/icons/hicolor
     chmod -R a+rX /usr/share/icons/hicolor
 fi
-if [ -f "$APP_DIR/usr/share/icons/hicolor/512x512/apps/${APP_ID}.png" ]; then
+if [ -f "$APP_DIR/usr/share/icons/hicolor/512x512/apps/${APP_ICON}.png" ]; then
     install -d -m 755 /usr/share/pixmaps
-    cp -f "$APP_DIR/usr/share/icons/hicolor/512x512/apps/${APP_ID}.png" "/usr/share/pixmaps/${APP_ID}.png"
+    cp -f "$APP_DIR/usr/share/icons/hicolor/512x512/apps/${APP_ICON}.png" "/usr/share/pixmaps/${APP_ICON}.png"
 fi
 
 log "Criando atalho no menu de aplicativos..."
@@ -443,12 +449,12 @@ Name=${APP_NAME}
 GenericName=Webcam Client
 Comment=Webcam e microfone do smartphone Android para Linux
 Exec="${APP_DIR}/camcore-client" %U
-Icon=${APP_ID}
+Icon=${APP_ICON}
 Terminal=false
 Categories=AudioVideo;Network;
 Keywords=camcore;webcam;camera;video;android;obs;rust;
 StartupNotify=true
-StartupWMClass=${APP_ID}
+StartupWMClass=${APP_DESKTOP_ID}
 NoDisplay=false
 DESKTOP
 chmod 644 "$DESKTOP_FILE"
@@ -537,10 +543,10 @@ rpm_escape_script() {
 if rpmbuild_available; then
     log "Gerando .rpm do cliente..."
     install -m 755 "$CLIENT_BIN" "$RPMTOP/SOURCES/camcore-client"
-    install -m 644 "$CLIENT_COMMON/camcore-client.desktop" "$RPMTOP/SOURCES/camcore-client.desktop"
-    install -m 644 "$ICON_SRC" "$RPMTOP/SOURCES/camcore-client.png"
+    install -m 644 "$CLIENT_COMMON/com.camcore.client.desktop" "$RPMTOP/SOURCES/com.camcore.client.desktop"
+    install -m 644 "$ICON_SRC" "$RPMTOP/SOURCES/com.camcore.client.png"
     gen_icons "$BUILD/rpm-icons"
-    install -m 644 "$BUILD/rpm-icons/usr/share/icons/hicolor/512x512/apps/camcore-client.png" "$RPMTOP/SOURCES/icon-512.png"
+    install -m 644 "$BUILD/rpm-icons/usr/share/icons/hicolor/512x512/apps/com.camcore.client.png" "$RPMTOP/SOURCES/icon-512.png"
     CLIENT_SPEC="$RPMTOP/SPECS/camcore-client.spec"
     {
         cat <<EOF
@@ -557,8 +563,8 @@ Recommends: ffmpeg, v4l2loopback
 Conflicts: camcore-suite, camcore-linux-client
 Obsoletes: camcore-suite < 1.15, camcore-linux-client < 1.15
 Source0: camcore-client
-Source1: camcore-client.desktop
-Source2: camcore-client.png
+Source1: com.camcore.client.desktop
+Source2: com.camcore.client.png
 
 %description
 Transforma o smartphone Android em webcam e microfone de baixa latencia
@@ -568,17 +574,17 @@ para Linux, via USB (ADB) ou Wi-Fi, com camera virtual /dev/video10.
 mkdir -p "%{buildroot}/opt/Camcore Client V1.15"
 install -m 755 %{_sourcedir}/camcore-client "%{buildroot}/opt/Camcore Client V1.15/camcore-client"
 install -d "%{buildroot}/usr/share/applications"
-install -m 644 %{_sourcedir}/camcore-client.desktop "%{buildroot}/usr/share/applications/camcore-client.desktop"
+install -m 644 %{_sourcedir}/com.camcore.client.desktop "%{buildroot}/usr/share/applications/com.camcore.client.desktop"
 install -d "%{buildroot}/usr/share/icons/hicolor/512x512/apps"
-install -m 644 %{_sourcedir}/camcore-client.png "%{buildroot}/usr/share/icons/hicolor/512x512/apps/camcore-client.png"
+install -m 644 %{_sourcedir}/com.camcore.client.png "%{buildroot}/usr/share/icons/hicolor/512x512/apps/com.camcore.client.png"
 install -d "%{buildroot}/usr/share/pixmaps"
-install -m 644 %{_sourcedir}/camcore-client.png "%{buildroot}/usr/share/pixmaps/camcore-client.png"
+install -m 644 %{_sourcedir}/com.camcore.client.png "%{buildroot}/usr/share/pixmaps/com.camcore.client.png"
 EOF
         echo '%files'
         echo '"/opt/Camcore Client V1.15/camcore-client"'
-        echo '/usr/share/applications/camcore-client.desktop'
-        echo '/usr/share/icons/hicolor/512x512/apps/camcore-client.png'
-        echo '/usr/share/pixmaps/camcore-client.png'
+        echo '/usr/share/applications/com.camcore.client.desktop'
+        echo '/usr/share/icons/hicolor/512x512/apps/com.camcore.client.png'
+        echo '/usr/share/pixmaps/com.camcore.client.png'
         echo
         echo '%post'
         rpm_escape_script "$CLIENT_COMMON/postinst"
@@ -994,8 +1000,8 @@ Pesquise por **Camcore** ou **webcam**. O atalho usa:
 \`\`\`ini
 Name=Camcore Client V1.15
 Exec="/opt/Camcore Client V1.15/camcore-client" %U
-Icon=camcore-client
-StartupWMClass=camcore-client
+Icon=com.camcore.client
+StartupWMClass=com.camcore.client
 \`\`\`
 
 ## Câmera virtual

@@ -59,8 +59,8 @@ Pesquise por **Camcore** ou **webcam**. O atalho usa:
 ```ini
 Name=Camcore Client V1.15
 Exec="/opt/Camcore Client V1.15/camcore-client" %U
-Icon=camcore-client
-StartupWMClass=camcore-client
+Icon=com.camcore.client
+StartupWMClass=com.camcore.client
 ```
 
 ## Câmera virtual

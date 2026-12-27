@@ -3,8 +3,8 @@
 # Camcore Suite - publica a release no GitHub (tag + assets).
 #
 # Uso:
-#   tools/release.sh              # publica a versao padrao (v1.15)
-#   tools/release.sh v1.15        # publica a versao indicada
+#   tools/release.sh              # publica a versao padrao (v1.16)
+#   tools/release.sh v1.16        # publica a versao indicada
 #   tools/release.sh --force      # permite mover tag/historico divergente
 #   tools/release.sh --help
 #
@@ -23,7 +23,7 @@ set -Eeuo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
-VERSION="v1.15"
+VERSION="v1.16"
 FORCE=0
 
 log()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
@@ -89,12 +89,14 @@ ASSETS=(
     "$APPIMAGE_PATH"
     "$DIST_CLIENT/${FILE_PREFIX}.sh"
     "$DIST_CLIENT/${FILE_PREFIX}_src.tar.gz"
+    "$DIST_CLIENT/${FILE_PREFIX}.SHA256SUMS"
     "$APK_PATH"
     "$DIST_SERVER/camcore_server_V${VER}.deb"
     "$DIST_SERVER/camcore_server_V${VER}.rpm"
     "$DIST_SERVER/camcore_server_V${VER}.sh"
     "$DIST_SERVER/camcore_server_V${VER}"
     "$DIST_SERVER/camcore_server_V${VER}_src.tar.gz"
+    "$DIST_SERVER/camcore_server_V${VER}.SHA256SUMS"
 )
 
 [ -f "$NOTES" ] || die "Notas da release nao encontradas: $NOTES"

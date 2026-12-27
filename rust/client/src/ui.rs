@@ -496,6 +496,13 @@ pub struct Ui {
     vcam_btn: gtk::Button,
     stats_res: gtk::Label,
     stats_line: gtk::Label,
+    update_status: gtk::Label,
+    update_period: gtk::ComboBoxText,
+    update_notify: gtk::Switch,
+    update_action_btn: gtk::Button,
+    update_check_btn: gtk::Button,
+    update_syncing: bool,
+    last_update_phase: String,
     toast: gtk::Label,
     toast_token: u64,
 
@@ -872,6 +879,93 @@ impl Ui {
         }
     }
 
+    fn handle_update(&mut self, value: &Value) {
+        let phase = value
+            .get("phase")
+            .and_then(|v| v.as_str())
+            .unwrap_or("idle");
+        let message = value
+            .get("message")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Ainda não verificado");
+        let checking = value
+            .get("checking")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let downloading = value
+            .get("downloading")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let frequency = value
+            .get("frequency")
+            .and_then(|v| v.as_str())
+            .unwrap_or("daily");
+        let notify = value
+            .get("notify")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        let current_version = value
+            .get("currentVersion")
+            .and_then(|v| v.as_str())
+            .unwrap_or(crate::net::APP_VERSION);
+        let available_version = value
+            .get("availableVersion")
+            .and_then(|v| v.as_str())
+            .map(String::from);
+        let available_tag = value
+            .get("availableTag")
+            .and_then(|v| v.as_str())
+            .map(String::from)
+            .or_else(|| available_version.as_ref().map(|v| format!("v{v}")));
+        let notes = value
+            .get("notes")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let prompt = value
+            .get("prompt")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let manual = value
+            .get("manual")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+
+        self.update_status.set_text(message);
+        self.update_syncing = true;
+        self.update_period.set_active_id(Some(frequency));
+        self.update_notify.set_active(notify);
+        self.update_syncing = false;
+        self.update_action_btn
+            .set_visible(available_version.is_some() && !downloading);
+        self.update_action_btn.set_sensitive(!downloading);
+        self.update_check_btn.set_sensitive(!checking && !downloading);
+
+        let previous_phase = self.last_update_phase.clone();
+        self.last_update_phase = phase.to_string();
+
+        if prompt {
+            if let (Some(version), Some(tag)) = (available_version.clone(), available_tag.clone()) {
+                show_update_modal(
+                    &self.window,
+                    &self.cmd_tx,
+                    current_version,
+                    tag.as_str(),
+                    version.as_str(),
+                    notes,
+                );
+            }
+        }
+        if manual && phase == "up_to_date" {
+            self.show_toast(message);
+        } else if manual && phase == "error" {
+            self.show_toast("Não foi possível verificar atualizações");
+        } else if phase == "ready" && previous_phase != "ready" {
+            self.show_toast("Atualização pronta");
+        } else if phase == "error" && previous_phase == "downloading" {
+            self.show_toast("Falha ao baixar atualização");
+        }
+    }
+
     fn handle_text(&mut self, text: &str) {
         let Ok(value) = serde_json::from_str::<Value>(text) else {
             return;
@@ -900,6 +994,7 @@ impl Ui {
                         "Manual"
                     });
                 }
+                "camcore:update" => self.handle_update(&first),
                 "camcore:remote-shutdown" => {
                     self.show_toast("Sessão encerrada pelo celular");
                 }
@@ -946,7 +1041,7 @@ pub fn start(app: &gtk::Application) {
         );
     }
 
-    gtk::Window::set_default_icon_name("camera-web");
+    gtk::Window::set_default_icon_name("com.camcore.client");
     let window = gtk::ApplicationWindow::builder()
         .application(app)
         .title(APP_NAME)
@@ -1305,7 +1400,7 @@ pub fn start(app: &gtk::Application) {
     gear_popover.set_autohide(true);
     let gear_panel = gtk::Box::new(gtk::Orientation::Vertical, 9);
     gear_panel.set_size_request(330, -1);
-    let gear_title = gtk::Label::new(Some("Configurações • Camcore V1.15"));
+    let gear_title = gtk::Label::new(Some("Configurações • Camcore V1.16"));
     gear_title.add_css_class("panel-title");
     gear_title.set_halign(gtk::Align::Start);
     gear_panel.append(&gear_title);
@@ -1372,6 +1467,68 @@ pub fn start(app: &gtk::Application) {
     stats_box.append(&stats_line);
     gear_panel.append(&stats_box);
 
+    let update_box = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    update_box.add_css_class("panel-box");
+    let update_head = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let update_title = gtk::Label::new(Some("Atualizações"));
+    update_title.add_css_class("row-label");
+    update_title.set_hexpand(true);
+    update_title.set_halign(gtk::Align::Start);
+    let update_badge = gtk::Label::new(Some("GitHub"));
+    update_badge.add_css_class("hint");
+    update_head.append(&update_title);
+    update_head.append(&update_badge);
+    update_box.append(&update_head);
+    let update_status = gtk::Label::new(Some("Ainda não verificado"));
+    update_status.add_css_class("hint");
+    update_status.set_wrap(true);
+    update_status.set_halign(gtk::Align::Start);
+    update_box.append(&update_status);
+
+    let update_period_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let update_period_label = gtk::Label::new(Some("Verificar atualizações"));
+    update_period_label.add_css_class("row-label");
+    update_period_label.set_hexpand(true);
+    update_period_label.set_halign(gtk::Align::Start);
+    let update_period = gtk::ComboBoxText::new();
+    for (id, label) in [
+        ("daily", "Diariamente"),
+        ("weekly", "Semanalmente"),
+        ("monthly", "Mensalmente"),
+        ("never", "Nunca"),
+    ] {
+        update_period.append(Some(id), label);
+    }
+    update_period.set_active_id(Some("daily"));
+    update_period_row.append(&update_period_label);
+    update_period_row.append(&update_period);
+    update_box.append(&update_period_row);
+
+    let update_notify_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let update_notify_label = gtk::Label::new(Some("Avisar sobre novas versões"));
+    update_notify_label.add_css_class("row-label");
+    update_notify_label.set_hexpand(true);
+    update_notify_label.set_halign(gtk::Align::Start);
+    let update_notify = gtk::Switch::new();
+    update_notify.set_active(true);
+    update_notify.set_valign(gtk::Align::Center);
+    update_notify_row.append(&update_notify_label);
+    update_notify_row.append(&update_notify);
+    update_box.append(&update_notify_row);
+
+    let update_action_btn = gtk::Button::with_label("Baixar e instalar atualização");
+    update_action_btn.add_css_class("device-btn");
+    update_action_btn.add_css_class("btn-primary");
+    update_action_btn.set_visible(false);
+    update_box.append(&update_action_btn);
+    let update_check_btn = gtk::Button::with_label("Procurar atualização agora");
+    update_check_btn.add_css_class("device-btn");
+    update_box.append(&update_check_btn);
+    let update_page_btn = gtk::Button::with_label("Baixar arquivo de instalação");
+    update_page_btn.add_css_class("device-btn");
+    update_box.append(&update_page_btn);
+    gear_panel.append(&update_box);
+
     let contrib_btn = gtk::Button::with_label("Contribuir • Nubank");
     contrib_btn.add_css_class("link-btn");
     let report_btn = gtk::Button::with_label("Reportar • GitHub");
@@ -1384,7 +1541,12 @@ pub fn start(app: &gtk::Application) {
         gear_panel.append(b);
     }
 
-    gear_popover.set_child(Some(&gear_panel));
+    let gear_scroll = gtk::ScrolledWindow::new();
+    gear_scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    gear_scroll.set_max_content_height(560);
+    gear_scroll.set_propagate_natural_height(true);
+    gear_scroll.set_child(Some(&gear_panel));
+    gear_popover.set_child(Some(&gear_scroll));
     gear_popover.set_parent(&gear_btn);
 
     // ----- Toast -----
@@ -1436,6 +1598,13 @@ pub fn start(app: &gtk::Application) {
         vcam_btn: vcam_btn.clone(),
         stats_res,
         stats_line,
+        update_status: update_status.clone(),
+        update_period: update_period.clone(),
+        update_notify: update_notify.clone(),
+        update_action_btn: update_action_btn.clone(),
+        update_check_btn: update_check_btn.clone(),
+        update_syncing: false,
+        last_update_phase: String::new(),
         toast,
         toast_token: 0,
         resolution: "720p".into(),
@@ -1697,6 +1866,61 @@ pub fn start(app: &gtk::Application) {
     }
     {
         let ui = ui.clone();
+        update_period.connect_changed(move |combo| {
+            let Ok(u) = ui.try_borrow() else { return; };
+            if u.update_syncing {
+                return;
+            }
+            if let Some(id) = combo.active_id() {
+                let value = id.to_string();
+                if matches!(value.as_str(), "daily" | "weekly" | "monthly" | "never") {
+                    u.send("setUpdateFrequency", json!({ "value": value }));
+                }
+            }
+        });
+    }
+    {
+        let ui = ui.clone();
+        update_notify.connect_active_notify(move |sw| {
+            let Ok(u) = ui.try_borrow() else { return; };
+            if u.update_syncing {
+                return;
+            }
+            u.send(
+                "setUpdateNotify",
+                json!({ "value": sw.is_active() }),
+            );
+        });
+    }
+    {
+        let ui = ui.clone();
+        update_check_btn.connect_clicked(move |_| {
+            let Ok(mut u) = ui.try_borrow_mut() else { return; };
+            u.send("checkUpdate", json!({ "manual": true }));
+            u.show_toast("Verificando atualizações...");
+        });
+    }
+    {
+        let ui = ui.clone();
+        update_action_btn.connect_clicked(move |_| {
+            let Ok(mut u) = ui.try_borrow_mut() else { return; };
+            let id = u.invoke("downloadUpdate", Value::Null);
+            let _ = id;
+            u.show_toast("Baixando atualização...");
+        });
+    }
+    {
+        let ui = ui.clone();
+        update_page_btn.connect_clicked(move |_| {
+            let Ok(u) = ui.try_borrow() else { return; };
+            u.send(
+                "openExternal",
+                json!({ "url": "https://github.com/Solmus/Camcore-Suite/releases/latest" }),
+            );
+        });
+    }
+    {
+        let ui = ui.clone();
         contrib_btn.connect_clicked(move |_| {
             let Ok(u) = ui.try_borrow() else { return; };
             u.send(
@@ -1850,6 +2074,85 @@ fn modal_window(parent: &gtk::ApplicationWindow, title: &str) -> (gtk::Window, g
     (win, bx)
 }
 
+fn show_update_modal(
+    parent: &gtk::ApplicationWindow,
+    cmd_tx: &mpsc::UnboundedSender<BridgeRequest>,
+    current_version: &str,
+    tag: &str,
+    version: &str,
+    notes: &str,
+) {
+    let (win, bx) = modal_window(parent, "Atualização disponível");
+    win.set_default_size(430, -1);
+    let title = gtk::Label::new(Some("Nova versão disponível"));
+    title.add_css_class("modal-title");
+    title.set_halign(gtk::Align::Start);
+    let versions = gtk::Label::new(Some(&format!(
+        "Instalada: V{current_version}  •  Disponível: {tag}"
+    )));
+    versions.add_css_class("hint");
+    versions.set_halign(gtk::Align::Start);
+    bx.append(&title);
+    bx.append(&versions);
+    let notes_text = crate::update::shorten_notes(notes, 1800);
+    let notes_view = gtk::Label::new(Some(if notes_text.is_empty() {
+        "Sem notas de versão informadas."
+    } else {
+        &notes_text
+    }));
+    notes_view.add_css_class("modal-text");
+    notes_view.set_wrap(true);
+    notes_view.set_halign(gtk::Align::Start);
+    notes_view.set_xalign(0.0);
+    let scroll = gtk::ScrolledWindow::new();
+    scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    scroll.set_max_content_height(240);
+    scroll.set_propagate_natural_height(true);
+    scroll.set_child(Some(&notes_view));
+    bx.append(&scroll);
+    let hint = gtk::Label::new(Some(
+        "O download só começa após confirmar. O arquivo é verificado por SHA-256.",
+    ));
+    hint.add_css_class("hint");
+    hint.set_wrap(true);
+    hint.set_halign(gtk::Align::Start);
+    bx.append(&hint);
+    let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    actions.set_homogeneous(true);
+    let later = gtk::Button::with_label("Agora não");
+    let update = gtk::Button::with_label("Atualizar");
+    update.add_css_class("btn-primary");
+    actions.append(&later);
+    actions.append(&update);
+    bx.append(&actions);
+    {
+        let win = win.clone();
+        let cmd_tx = cmd_tx.clone();
+        let version = version.to_string();
+        later.connect_clicked(move |_| {
+            let _ = cmd_tx.send(BridgeRequest {
+                id: None,
+                method: "skipUpdate".into(),
+                params: json!({ "version": version }),
+            });
+            win.close();
+        });
+    }
+    {
+        let win = win.clone();
+        let cmd_tx = cmd_tx.clone();
+        update.connect_clicked(move |_| {
+            let _ = cmd_tx.send(BridgeRequest {
+                id: None,
+                method: "downloadUpdate".into(),
+                params: Value::Null,
+            });
+            win.close();
+        });
+    }
+    win.present();
+}
+
 fn show_exit_modal(parent: &gtk::ApplicationWindow, cmd_tx: &mpsc::UnboundedSender<BridgeRequest>) {
     let (win, bx) = modal_window(parent, "Encerrar Camcore");
     let title = gtk::Label::new(Some("Encerrar o Camcore?"));
@@ -1892,13 +2195,14 @@ fn show_exit_modal(parent: &gtk::ApplicationWindow, cmd_tx: &mpsc::UnboundedSend
 
 fn show_about_modal(parent: &gtk::ApplicationWindow) {
     let (win, bx) = modal_window(parent, "Sobre o Camcore");
-    let title = gtk::Label::new(Some("Camcore Suite V1.15"));
+    let title = gtk::Label::new(Some("Camcore Suite V1.16"));
     title.add_css_class("modal-title");
     title.set_halign(gtk::Align::Start);
     let text = gtk::Label::new(Some(
         "Cliente Linux nativo em Rust + GTK4.\n\
          Interface leve, sem WebKitGTK/Tauri, com preview e câmera virtual via ffmpeg.\n\
-         Servidor Android transmite câmera e microfone por Wi-Fi ou USB.",
+         Servidor Android transmite câmera e microfone por Wi-Fi ou USB.\n\
+         Atualizações verificam as releases oficiais no GitHub.",
     ));
     text.add_css_class("modal-text");
     text.set_wrap(true);

@@ -754,7 +754,7 @@ class MainActivity : AppCompatActivity() {
                     put("type", "server_hello")
                     put("app", "Camcore Server")
                     put("protocol", 2)
-                    put("version", "1.15")
+                    put("version", "1.16")
                     put("deviceName", android.os.Build.MODEL ?: "Android")
                     put("producerConnected", producer?.isOpen == true)
                 }

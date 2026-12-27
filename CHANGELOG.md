@@ -4,6 +4,27 @@ As notas abaixo são voltadas ao usuário e devem ser curtas. A cada nova
 versão, adicionar uma seção no topo e usar um recorte como notas da GitHub
 Release e conteúdo da popup de atualização (ver `PLANO-V1.16.md`).
 
+## V1.16 — 2026-12-27
+
+### Linux (Rust)
+- Nova seção **Atualizações** em Configurações: frequência **Diariamente**,
+  **Semanalmente**, **Mensalmente** ou **Nunca**, chave **Avisar sobre novas
+  versões**, botão **Procurar atualização agora**, **Baixar e instalar
+  atualização** e **Baixar arquivo de instalação** (abre a release oficial no
+  GitHub).
+- Popup de nova versão com versão instalada, versão disponível e novidades da
+  release, com **Agora não** (dispensa aquela versão) e **Atualizar**.
+- O download só começa após confirmação e é verificado por SHA-256 contra a
+  release oficial do GitHub.
+- No AppImage em execução, a atualização substitui o arquivo de forma atômica;
+  em `.deb`/`.rpm` abre o instalador do sistema; em `.sh` salva em `Downloads`.
+- Corrigido o ícone do cliente na dock do GNOME usando o app id
+  `com.camcore.client`.
+
+### Servidor Android
+- Atualizado para V1.16 (`versionCode 16`), mantendo as novidades e a
+  assinatura da V1.15.
+
 ## V1.15 — 2026-12-26
 
 ### Servidor Android

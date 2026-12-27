@@ -4,6 +4,7 @@ mod controller;
 mod ffmpeg;
 mod net;
 mod ui;
+mod update;
 
 use gtk4::prelude::*;
 
