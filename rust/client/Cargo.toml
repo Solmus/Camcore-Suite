@@ -1,8 +1,8 @@
 [package]
 name = "camcore-client"
-version = "1.14.0"
+version = "1.15.0"
 edition = "2021"
-description = "Camcore Client V1.14 - Rust + GTK4 nativo: webcam e microfone do smartphone Android para Linux"
+description = "Camcore Client V1.15 - Rust + GTK4 nativo: webcam e microfone do smartphone Android para Linux"
 license = "MIT"
 
 [[bin]]

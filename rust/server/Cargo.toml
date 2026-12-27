@@ -1,8 +1,8 @@
 [package]
 name = "camcore-server"
-version = "1.14.0"
+version = "1.15.0"
 edition = "2021"
-description = "Camcore Server V1.14 - Rust (WebSocket + descoberta UDP) com captura V4L2/ffmpeg"
+description = "Camcore Server V1.15 - Rust (WebSocket + descoberta UDP) com captura V4L2/ffmpeg"
 license = "MIT"
 
 [[bin]]

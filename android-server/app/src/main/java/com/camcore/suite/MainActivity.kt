@@ -53,6 +53,7 @@ class MainActivity : AppCompatActivity() {
     private var sessionTerminated = false
     private var permissionRequestPending = false
     private var displayListener: DisplayManager.DisplayListener? = null
+    @Volatile private var blackoutActive = false
 
     // Pump nativo de captura para quando o WebView está oculto (segundo plano,
     // split screen sem foco ou tela bloqueada): o Chromium limita os timers da
@@ -414,6 +415,28 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         stopNativeTick()
         if (::nativeCapture.isInitialized) nativeCapture.refreshOrientation()
+        applyBlackoutState()
+    }
+
+    private fun applyBlackoutState() {
+        val lp = window.attributes
+        if (blackoutActive) {
+            if (lp.screenBrightness != 0.01f) {
+                lp.screenBrightness = 0.01f
+                window.attributes = lp
+            }
+            // Libera o timeout do sistema para o painel desligar de verdade.
+            // O WakeLock parcial do BackgroundService mantém câmera/rede ativas.
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            if (lp.screenBrightness != WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE) {
+                lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                window.attributes = lp
+            }
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        previewView.visibility = if (blackoutActive) View.INVISIBLE else View.VISIBLE
+        if (::nativeCapture.isInitialized) nativeCapture.setPreviewEnabled(!blackoutActive)
     }
 
     override fun onPause() {
@@ -658,9 +681,8 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun setLowBrightness(enable: Boolean) {
             runOnUiThread {
-                val lp = window.attributes
-                lp.screenBrightness = if (enable) 0.01f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-                window.attributes = lp
+                blackoutActive = enable
+                applyBlackoutState()
             }
         }
 
@@ -732,7 +754,7 @@ class MainActivity : AppCompatActivity() {
                     put("type", "server_hello")
                     put("app", "Camcore Server")
                     put("protocol", 2)
-                    put("version", "1.14")
+                    put("version", "1.15")
                     put("deviceName", android.os.Build.MODEL ?: "Android")
                     put("producerConnected", producer?.isOpen == true)
                 }

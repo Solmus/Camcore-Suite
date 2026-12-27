@@ -18,7 +18,7 @@ use tokio::process::Command as TokioCommand;
 use tokio::sync::{mpsc, Mutex};
 
 const APP_NAME: &str = "Camcore Server";
-const APP_VERSION: &str = "1.14";
+const APP_VERSION: &str = "1.15";
 const PROTOCOL_VERSION: u32 = 2;
 const DEFAULT_WS_PORT: u16 = 8765;
 const DEFAULT_DISCOVERY_PORT: u16 = 8766;

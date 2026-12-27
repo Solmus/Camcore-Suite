@@ -118,6 +118,7 @@ class NativeCapture(
     private var lensFacing = CameraCharacteristics.LENS_FACING_BACK
     private var generation = 0
     private var rendering = false
+    @Volatile private var previewEnabled = true
     private var previewSurface: Surface? = null
     private var previewWidth = 0
     private var previewHeight = 0
@@ -295,6 +296,10 @@ class NativeCapture(
     }
 
     fun getConfig(): Config = config
+
+    fun setPreviewEnabled(enabled: Boolean) {
+        previewEnabled = enabled
+    }
 
     fun setPreviewSurface(surface: Surface?, width: Int, height: Int) {
         captureHandler.post {
@@ -868,7 +873,7 @@ class NativeCapture(
             renderToSurface(eglSurface, targetSize.width, targetSize.height, srcAspect, mvp, ts)
 
             // 2) Preview surface (mesma imagem/orientação do stream)
-            if (previewEglSurface != EGL14.EGL_NO_SURFACE && previewWidth > 0 && previewHeight > 0) {
+            if (previewEnabled && previewEglSurface != EGL14.EGL_NO_SURFACE && previewWidth > 0 && previewHeight > 0) {
                 renderToSurface(previewEglSurface, previewWidth, previewHeight, srcAspect, mvp, ts)
             }
         } catch (e: Exception) {

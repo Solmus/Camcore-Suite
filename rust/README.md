@@ -1,6 +1,6 @@
-# Camcore Suite V1.14 — implementação em Rust
+# Camcore Suite V1.15 — implementação em Rust
 
-Este diretório contém a implementação em Rust da V1.14:
+Este diretório contém a implementação em Rust da V1.15:
 
 - **`client/`** — Camcore Client nativo em **Rust + GTK4** (sem WebKitGTK/Tauri),
   com interface GTK4 (preview de vídeo, conexão, áudio, resolução incluindo 2K,
@@ -49,7 +49,11 @@ Variáveis de ambiente úteis:
 
 ## Protocolo
 
-Compatível com o servidor Android V1.13/V1.14 e com clientes anteriores:
+Compatível com o servidor Android V1.13/V1.14/V1.15 e com clientes anteriores:
+
+- A V1.15 atualiza as versões do cliente/servidor Rust para `1.15.0` e migra
+  automaticamente as configurações salvas em `camcore-client-v1.14` e
+  `Camcore Client V1.13`.
 
 - Descoberta UDP: `{magic:"camcore", type:"discover"}` -> `{magic:"camcore",
   type:"offer", name, deviceId, ip, port, version:2}`.

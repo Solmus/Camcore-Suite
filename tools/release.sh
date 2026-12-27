@@ -3,8 +3,8 @@
 # Camcore Suite - publica a release no GitHub (tag + assets).
 #
 # Uso:
-#   tools/release.sh              # publica a versao padrao (v1.14)
-#   tools/release.sh v1.14        # publica a versao indicada
+#   tools/release.sh              # publica a versao padrao (v1.15)
+#   tools/release.sh v1.15        # publica a versao indicada
 #   tools/release.sh --force      # permite mover tag/historico divergente
 #   tools/release.sh --help
 #
@@ -23,7 +23,7 @@ set -Eeuo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
-VERSION="v1.14"
+VERSION="v1.15"
 FORCE=0
 
 log()  { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
@@ -45,8 +45,8 @@ for arg in "$@"; do
     esac
 done
 
-VER="${VERSION#v}"                       # ex.: 1.14
-FILE_PREFIX="camcore_client_V${VER}"     # ex.: camcore_client_V1.14
+VER="${VERSION#v}"                       # ex.: 1.15
+FILE_PREFIX="camcore_client_V${VER}"     # ex.: camcore_client_V1.15
 DIST_LINUX="dist/V${VER}"
 DIST_CLIENT="$DIST_LINUX/client"
 DIST_SERVER="$DIST_LINUX/server"

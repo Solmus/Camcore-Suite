@@ -121,7 +121,7 @@ dependencies = [
 
 [[package]]
 name = "camcore-client"
-version = "1.14.0"
+version = "1.15.0"
 dependencies = [
  "dirs",
  "futures-util",
@@ -135,7 +135,7 @@ dependencies = [
 
 [[package]]
 name = "camcore-server"
-version = "1.14.0"
+version = "1.15.0"
 dependencies = [
  "axum",
  "futures-util",

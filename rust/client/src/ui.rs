@@ -1305,7 +1305,7 @@ pub fn start(app: &gtk::Application) {
     gear_popover.set_autohide(true);
     let gear_panel = gtk::Box::new(gtk::Orientation::Vertical, 9);
     gear_panel.set_size_request(330, -1);
-    let gear_title = gtk::Label::new(Some("Configurações • Camcore V1.14"));
+    let gear_title = gtk::Label::new(Some("Configurações • Camcore V1.15"));
     gear_title.add_css_class("panel-title");
     gear_title.set_halign(gtk::Align::Start);
     gear_panel.append(&gear_title);
@@ -1376,7 +1376,7 @@ pub fn start(app: &gtk::Application) {
     contrib_btn.add_css_class("link-btn");
     let report_btn = gtk::Button::with_label("Reportar • GitHub");
     report_btn.add_css_class("link-btn");
-    let about_btn = gtk::Button::with_label("Sobre • V1.14");
+    let about_btn = gtk::Button::with_label("Sobre • V1.15");
     about_btn.add_css_class("link-btn");
     let readme_btn = gtk::Button::with_label("Leia-me • Guia");
     readme_btn.add_css_class("link-btn");
@@ -1892,7 +1892,7 @@ fn show_exit_modal(parent: &gtk::ApplicationWindow, cmd_tx: &mpsc::UnboundedSend
 
 fn show_about_modal(parent: &gtk::ApplicationWindow) {
     let (win, bx) = modal_window(parent, "Sobre o Camcore");
-    let title = gtk::Label::new(Some("Camcore Suite V1.14"));
+    let title = gtk::Label::new(Some("Camcore Suite V1.15"));
     title.add_css_class("modal-title");
     title.set_halign(gtk::Align::Start);
     let text = gtk::Label::new(Some(

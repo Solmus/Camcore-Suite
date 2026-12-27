@@ -8,8 +8,8 @@ pub const PROTOCOL_VERSION: u32 = 2;
 pub const MEDIA_VIDEO: u8 = 1;
 pub const MEDIA_AUDIO: u8 = 2;
 pub const MEDIA_H264: u8 = 3;
-pub const APP_NAME: &str = "Camcore Client V1.14";
-pub const APP_VERSION: &str = "1.14.0";
+pub const APP_NAME: &str = "Camcore Client V1.15";
+pub const APP_VERSION: &str = "1.15.0";
 pub const DEFAULT_VIRTUAL_DEVICE: &str = "/dev/video10";
 
 pub fn now_ms() -> u64 {
@@ -260,10 +260,15 @@ impl Default for Settings {
 
 pub fn settings_path() -> std::path::PathBuf {
     let base = dirs::config_dir().unwrap_or_else(|| std::path::PathBuf::from("."));
-    base.join("camcore-client-v1.14").join("camcore-settings.json")
+    base.join("camcore-client-v1.15").join("camcore-settings.json")
 }
 
-pub fn legacy_settings_path() -> Option<std::path::PathBuf> {
-    let base = dirs::config_dir()?;
-    Some(base.join("Camcore Client V1.13").join("camcore-settings.json"))
+pub fn legacy_settings_paths() -> Vec<std::path::PathBuf> {
+    let Some(base) = dirs::config_dir() else {
+        return Vec::new();
+    };
+    vec![
+        base.join("camcore-client-v1.14").join("camcore-settings.json"),
+        base.join("Camcore Client V1.13").join("camcore-settings.json"),
+    ]
 }

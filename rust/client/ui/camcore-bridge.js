@@ -1,7 +1,7 @@
 'use strict';
 
 /*
- * Camcore Client V1.14 (Rust) - ponte entre a interface original
+ * Camcore Client V1.15 (Rust) - ponte entre a interface original
  * (linux-client/index.html) e o backend Rust.
  *
  * Expõe a mesma API `window.electronAPI` usada pela interface, mas troca o

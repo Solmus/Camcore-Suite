@@ -1717,7 +1717,7 @@ impl Controller {
         if let Some(s) = parse(&path) {
             return s;
         }
-        if let Some(legacy) = legacy_settings_path() {
+        for legacy in legacy_settings_paths() {
             if let Some(s) = parse(&legacy) {
                 return s;
             }
@@ -1985,6 +1985,7 @@ impl Controller {
                 candidates.push(dir.join("README.md"));
             }
         }
+        candidates.push(PathBuf::from("/opt/Camcore Client V1.15/README.md"));
         candidates.push(PathBuf::from("/opt/Camcore Client V1.14/README.md"));
         candidates.push(PathBuf::from("README.md"));
         for candidate in candidates {
@@ -2130,7 +2131,7 @@ fn load_settings() -> Settings {
     if let Some(s) = parse(&settings_path()) {
         return s;
     }
-    if let Some(legacy) = legacy_settings_path() {
+    for legacy in legacy_settings_paths() {
         if let Some(s) = parse(&legacy) {
             return s;
         }

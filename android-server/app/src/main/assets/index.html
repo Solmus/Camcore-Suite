@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#090d16">
-<title>Camcore Suite V1.14</title>
+<title>Camcore Suite V1.15</title>
 <link rel="icon" type="image/svg+xml" href="logo.svg">
 <style>
   :root {
@@ -342,7 +342,13 @@
   }
   .ip-big { font-size: 18px; font-weight: 800; color: var(--accent); }
   .info-line, .hint { font-size: 11px; color: var(--muted); line-height: 1.45; }
-  .gear-row { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; }
+  .gear-row { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 600; }
+  .gear-select {
+    background: #05080f; color: var(--text);
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 4px 8px; font-size: 11.5px; font-weight: 600;
+    outline: none; cursor: pointer;
+  }
   input[type="range"] { width: 100%; accent-color: var(--accent); }
 
   #toast {
@@ -359,7 +365,9 @@
   body.platform-android #linux-only,
   body.platform-browser #linux-connect,
   body.platform-browser #linux-only,
-  body.platform-browser #android-only { display: none !important; }
+  body.platform-browser #android-only,
+  body.platform-linux #auto-blackout-box,
+  body.platform-browser #auto-blackout-box { display: none !important; }
 </style>
 </head>
 <body>
@@ -400,13 +408,13 @@
         <img src="logo.svg" alt="Camcore Logo">
         <div class="about-meta">
           <strong>Camcore Suite</strong>
-          <span>Versão 1.14 • Android Server</span>
+          <span>Versão 1.15 • Android Server</span>
         </div>
       </div>
       <p>Solução de transmissão de câmera e áudio em baixa latência do smartphone Android para o desktop Linux via cabo USB (ADB) ou rede Wi-Fi local.</p>
       <ul>
         <li><strong>Dispositivo Virtual Linux:</strong> Integração nativa com <code>v4l2loopback</code> (<code>/dev/video10</code>) para uso imediato no OBS Studio, Google Meet, Discord e navegadores.</li>
-        <li><strong>Economia de Energia:</strong> Modo tela preta com brilho mínimo de hardware no Android durante transmissões longas.</li>
+        <li><strong>Economia de Energia:</strong> Modo tela preta com brilho mínimo de hardware e desligamento automático opcional após inatividade (30 s a 5 min), mantendo a transmissão ativa e reduzindo o aquecimento.</li>
         <li><strong>Repositório Oficial:</strong> <code>github.com/Solmus/Camcore-Suite</code></li>
       </ul>
       <div class="modal-actions">
@@ -424,7 +432,7 @@
         <li><strong>2. Conexão Wi-Fi:</strong> Mantenha o PC e o Android na mesma rede Wi-Fi e informe o IP exibido no painel de conexão.</li>
         <li><strong>3. Câmera Virtual no OBS:</strong> Abra as configurações (engrenagem), clique no ícone de câmera virtual para carregar <code>/dev/video10</code> e selecione <strong>Camcore Camera</strong> no OBS.</li>
         <li><strong>4. Controles na Barra Inferior:</strong> Alterne resolução (480p a 4K), FPS (30/60), câmera frontal/traseira, vídeo, microfone, <strong>Foco Automático (AF)</strong>, rotação automática, espelhamento e ajuste de proporção.</li>
-        <li><strong>5. Ocultar HUD &amp; Poupar Bateria:</strong> Toque em qualquer ponto do vídeo para ocultar os botões. No Android, use o ícone de lua no topo para apagar a tela mantendo a transmissão ativa.</li>
+        <li><strong>5. Ocultar HUD &amp; Poupar Bateria:</strong> Toque em qualquer ponto do vídeo para ocultar os botões. No Android, use o ícone de lua no topo para apagar a tela mantendo a transmissão ativa, ou configure o apagamento automático em Configurações.</li>
       </ul>
       <div class="modal-actions">
         <button class="btn-exit-cancel" onclick="openExternalReadme()">Abrir README.md</button>
@@ -487,7 +495,7 @@
   <!-- Painel Engrenagem (Configurações com Contribuir, Reportar, Sobre, Leia-me) -->
   <div id="gear-panel" class="floating-panel" onclick="event.stopPropagation()">
     <div class="panel-header">
-      <span>Configurações • Camcore V1.14</span>
+      <span>Configurações • Camcore V1.15</span>
     </div>
 
     <div class="gear-box" id="linux-only">
@@ -511,6 +519,20 @@
       <div class="hint" id="stats-line">Sem sinal</div>
     </div>
 
+    <div class="gear-box" id="auto-blackout-box">
+      <div class="gear-row">
+        <span>Apagar tela sozinho</span>
+        <select id="auto-blackout-select" class="gear-select" onchange="setAutoBlackout(this.value)">
+          <option value="0">Desligado</option>
+          <option value="30">30 s</option>
+          <option value="60">1 min</option>
+          <option value="120">2 min</option>
+          <option value="300">5 min</option>
+        </select>
+      </div>
+      <div class="hint">Sem toques na tela, escurece e libera o painel para o Android desligar, mantendo a transmissão ativa.</div>
+    </div>
+
     <!-- Itens Readicionados: Contribuir, Reportar, Sobre, Leia-me -->
     <div class="gear-link-item" onclick="openExternal('https://nubank.com.br/cobrar/d3f480/6afa139c-effe-4354-b8ea-a24f342aba33')">
       <span>Contribuir</span>
@@ -524,7 +546,7 @@
 
     <div class="gear-link-item" onclick="openModal('about-modal-backdrop')">
       <span>Sobre</span>
-      <span class="gear-badge">V1.14</span>
+      <span class="gear-badge">V1.15</span>
     </div>
 
     <div class="gear-link-item" onclick="openModal('readme-modal-backdrop')">
@@ -696,17 +718,85 @@ const state = {
   sessionTerminated: false
 };
 
+const AUTO_BLACKOUT_KEY = 'camcore_auto_blackout_s';
+const AUTO_BLACKOUT_DEFAULT = 60;
+let autoBlackoutTimer = null;
+let blackoutActive = false;
+
+function getAutoBlackoutSec() {
+  const raw = localStorage.getItem(AUTO_BLACKOUT_KEY);
+  if (raw === null) return AUTO_BLACKOUT_DEFAULT;
+  const value = parseInt(raw, 10);
+  return Number.isFinite(value) && value >= 0 ? value : AUTO_BLACKOUT_DEFAULT;
+}
+
+function syncAutoBlackoutSelect() {
+  const el = document.getElementById('auto-blackout-select');
+  if (!el) return;
+  const value = String(getAutoBlackoutSec());
+  if (!Array.from(el.options).some((opt) => opt.value === value)) {
+    const opt = document.createElement('option');
+    opt.value = value;
+    opt.textContent = `${value} s`;
+    el.appendChild(opt);
+  }
+  el.value = value;
+}
+
+function clearAutoBlackoutTimer() {
+  if (autoBlackoutTimer) {
+    clearTimeout(autoBlackoutTimer);
+    autoBlackoutTimer = null;
+  }
+}
+
+function scheduleAutoBlackout() {
+  clearAutoBlackoutTimer();
+  if (!IS_ANDROID || blackoutActive || state.sessionTerminated || state.isClosing) return;
+  const sec = getAutoBlackoutSec();
+  if (sec <= 0) return;
+  if (document.visibilityState && document.visibilityState !== 'visible') return;
+  autoBlackoutTimer = setTimeout(() => {
+    autoBlackoutTimer = null;
+    if (!IS_ANDROID || blackoutActive || state.sessionTerminated || state.isClosing) return;
+    if (document.visibilityState && document.visibilityState !== 'visible') return;
+    enableBlackoutScreen();
+  }, sec * 1000);
+}
+
+function setAutoBlackout(value) {
+  const sec = Math.max(0, parseInt(value, 10) || 0);
+  localStorage.setItem(AUTO_BLACKOUT_KEY, String(sec));
+  syncAutoBlackoutSelect();
+  scheduleAutoBlackout();
+  if (IS_ANDROID) {
+    if (sec <= 0) showToast('Apagamento automático desligado');
+    else if (sec >= 60 && sec % 60 === 0) showToast(`Tela apaga após ${sec / 60} min sem toques`);
+    else showToast(`Tela apaga após ${sec} s sem toques`);
+  }
+}
+
 window.addEventListener('DOMContentLoaded', () => {
   if (IS_ANDROID) document.documentElement.classList.add('android-preview');
   document.body.classList.add(`platform-${PLATFORM}`);
   syncSelectors();
+  syncAutoBlackoutSelect();
   updateDockLayout();
 
   if (IS_LINUX) initLinux();
   else if (IS_ANDROID) initAndroid();
   else initBrowser();
 
-  document.addEventListener('pointerdown', resumeAndroidAudio, { passive: true });
+  document.addEventListener('pointerdown', () => {
+    resumeAndroidAudio();
+    scheduleAutoBlackout();
+  }, { passive: true });
+  document.addEventListener('keydown', () => scheduleAutoBlackout(), { passive: true });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') scheduleAutoBlackout();
+    else clearAutoBlackoutTimer();
+  });
+  scheduleAutoBlackout();
 });
 
 window.camcoreNativeStatus = (st) => {
@@ -797,6 +887,8 @@ function updateDockLayout() {
 }
 
 function enableBlackoutScreen() {
+  clearAutoBlackoutTimer();
+  blackoutActive = true;
   closeAllPanels();
   document.getElementById('blackout-screen').classList.add('active');
   if (IS_ANDROID && window.AndroidCamcoreBridge && window.AndroidCamcoreBridge.setLowBrightness) {
@@ -805,10 +897,12 @@ function enableBlackoutScreen() {
 }
 
 function disableBlackoutScreen() {
+  blackoutActive = false;
   document.getElementById('blackout-screen').classList.remove('active');
   if (IS_ANDROID && window.AndroidCamcoreBridge && window.AndroidCamcoreBridge.setLowBrightness) {
     try { window.AndroidCamcoreBridge.setLowBrightness(false); } catch (_) {}
   }
+  scheduleAutoBlackout();
 }
 
 function openModal(id) {
