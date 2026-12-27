@@ -50,7 +50,8 @@ Os arquivos prontos estão em `dist/V1.15/`:
 
 Instruções detalhadas: `dist/V1.15/client/INSTALACAO-V1.15.md` e
 `dist/V1.15/server/INSTALACAO-V1.15.md`. Notas de build e validação:
-`BUILD-PROCESS-V1.15.md`.
+`BUILD-PROCESS-V1.15.md`. Histórico de novidades: `CHANGELOG.md`. Próximas
+atualizações planejadas: `PLANO-V1.16.md`.
 
 ## Compilação (OpenCode / Terminal)
 
